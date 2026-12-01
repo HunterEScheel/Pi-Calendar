@@ -1,12 +1,30 @@
 # Supabase CLI config, used only to deploy this app's edge functions into your
-# shared project:  supabase link --project-ref <ref>  &&  supabase functions deploy ...
-# The database is set up with ../schema.sql (not migrations), so other apps'
-# migration history is never touched.
+# shared project:  supabase link --project-ref <ref>  &&  supabase functions deploy
+# The database is set up with ../schema.sql (+ ../cron.sql), not migrations,
+# so other apps' migration history is never touched.
 project_id = "pi-calendar"
 
-# Pi devices call these with a per-device secret, not a user JWT.
+# All functions verify callers themselves (user JWT, device secret, or cron token).
 [functions.picalendar-device-pair]
 verify_jwt = false
+import_map = "./functions/import_map.json"
 
 [functions.picalendar-device-feed]
 verify_jwt = false
+import_map = "./functions/import_map.json"
+
+[functions.picalendar-events]
+verify_jwt = false
+import_map = "./functions/import_map.json"
+
+[functions.picalendar-import]
+verify_jwt = false
+import_map = "./functions/import_map.json"
+
+[functions.picalendar-assistant]
+verify_jwt = false
+import_map = "./functions/import_map.json"
+
+[functions.picalendar-extend-series]
+verify_jwt = false
+import_map = "./functions/import_map.json"

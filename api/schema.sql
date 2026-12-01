@@ -336,6 +336,76 @@ revoke execute on function picalendar.ping_device_on_settings_change() from publ
 revoke execute on function picalendar.touch_updated_at() from public, anon, authenticated;
 
 -- ---------------------------------------------------------------------------
+-- RPCs called by the website (no server of its own: it's a static Vite app)
+-- ---------------------------------------------------------------------------
+
+-- Called after every sign-in: creates/refreshes the caller's users row (never
+-- touches approval flags) and returns it. Requires a Discord identity.
+create or replace function picalendar.register_me()
+returns picalendar.users language plpgsql security definer set search_path = '' as $$
+declare
+  u auth.users;
+  r picalendar.users;
+begin
+  select * into u from auth.users where id = (select auth.uid());
+  if u.id is null then
+    raise exception 'Not signed in';
+  end if;
+  if not exists (select 1 from auth.identities i where i.user_id = u.id and i.provider = 'discord') then
+    raise exception 'discord_required';
+  end if;
+  insert into picalendar.users (id, email, name)
+  values (
+    u.id,
+    u.email,
+    coalesce(u.raw_user_meta_data -> 'custom_claims' ->> 'global_name', u.raw_user_meta_data ->> 'full_name',
+             u.raw_user_meta_data ->> 'name', u.email)
+  )
+  on conflict (id) do update set email = excluded.email
+  returning * into r;
+  return r;
+end $$;
+revoke execute on function picalendar.register_me() from public, anon;
+grant execute on function picalendar.register_me() to authenticated;
+
+-- Pairs a Pi showing `code` (admins only).
+create or replace function picalendar.claim_device(code text, tz text default null, device_name text default null)
+returns json language plpgsql security definer set search_path = '' as $$
+declare
+  d record;
+begin
+  if not picalendar.is_admin() then
+    raise exception 'Only admins can pair displays';
+  end if;
+  update picalendar.devices
+     set user_id = (select auth.uid()),
+         pair_code = null,
+         pair_expires_at = null,
+         timezone = coalesce(nullif(trim(tz), ''), timezone),
+         name = coalesce(nullif(trim(device_name), ''), name)
+   where pair_code = upper(trim(code)) and user_id is null and pair_expires_at > now()
+  returning id, name into d;
+  if d.id is null then
+    raise exception 'Code not found or expired. Restart pairing on the Pi.';
+  end if;
+  return json_build_object('id', d.id, 'name', d.name);
+end $$;
+revoke execute on function picalendar.claim_device(text, text, text) from public, anon;
+grant execute on function picalendar.claim_device(text, text, text) to authenticated;
+
+-- Server-only secrets the database generates for itself (e.g. the token the
+-- daily cron job uses to call the extend-series function). Nobody has to
+-- copy or remember these.
+create table if not exists picalendar.app_secrets (
+  name text primary key,
+  value text not null default replace(gen_random_uuid()::text || gen_random_uuid()::text, '-', ''),
+  created_at timestamptz not null default now()
+);
+alter table picalendar.app_secrets enable row level security; -- no policies: service role only
+revoke all on picalendar.app_secrets from anon, authenticated;
+insert into picalendar.app_secrets (name) values ('cron_token') on conflict do nothing;
+
+-- ---------------------------------------------------------------------------
 -- First admin: sign in to the website once (that creates your row), then run:
 --   update picalendar.users set is_approved = true, is_admin = true where email = 'you@example.com';
 -- After that, approve everyone else from the website (Settings -> People).

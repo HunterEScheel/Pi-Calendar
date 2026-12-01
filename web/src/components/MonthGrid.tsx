@@ -1,0 +1,85 @@
+import type { CalEvent, Calendar } from "@/lib/types";
+import { addDays, eventBounds, fmtTime, sameDay } from "@/lib/time";
+import { eventColor } from "./TimeGrid";
+
+const MAX_PER_CELL = 3;
+
+export default function MonthGrid({
+  days,
+  anchor,
+  events,
+  calById,
+  onSelect,
+  onCreate,
+  onPickDay,
+}: {
+  days: Date[];
+  anchor: Date;
+  events: CalEvent[];
+  calById: Map<string, Calendar>;
+  onSelect: (e: CalEvent) => void;
+  onCreate: (d: Date) => void;
+  onPickDay: (d: Date) => void;
+}) {
+  const today = new Date();
+  const byDay = days.map((d) => {
+    const ds = d.getTime();
+    const de = addDays(d, 1).getTime();
+    return events
+      .filter((e) => {
+        const { start, end } = eventBounds(e);
+        return start.getTime() < de && end.getTime() > ds;
+      })
+      .sort((a, b) => Number(b.all_day) - Number(a.all_day) || a.start_at.localeCompare(b.start_at));
+  });
+
+  return (
+    <div className="flex h-full flex-col">
+      <div className="grid grid-cols-7 border-b border-line bg-panel text-center text-[11px] uppercase text-muted">
+        {days.slice(0, 7).map((d, i) => (
+          <div key={i} className="py-1.5">{d.toLocaleDateString(undefined, { weekday: "short" })}</div>
+        ))}
+      </div>
+      <div className="grid min-h-0 flex-1 grid-cols-7 grid-rows-6">
+        {days.map((d, i) => {
+          const list = byDay[i];
+          const out = d.getMonth() !== anchor.getMonth();
+          return (
+            <div
+              key={i}
+              className={`min-h-0 overflow-hidden border-b border-l border-line p-0.5 ${out ? "bg-black/[0.02] text-muted" : ""}`}
+              onDoubleClick={() => onCreate(d)}
+            >
+              <button
+                onClick={() => onPickDay(d)}
+                className={`mx-auto mb-0.5 grid h-6 w-6 place-items-center rounded-full text-xs ${sameDay(d, today) ? "bg-accent text-white" : "hover:bg-line"}`}
+              >
+                {d.getDate()}
+              </button>
+              {list.slice(0, MAX_PER_CELL).map((e) => {
+                const color = eventColor(e, calById.get(e.calendar_id));
+                return (
+                  <button
+                    key={e.id}
+                    onClick={() => onSelect(e)}
+                    className={`flex w-full items-center gap-1 truncate rounded px-1 text-left text-[11px] leading-5 ${e.completed_at ? "line-through opacity-60" : ""}`}
+                    style={e.all_day ? { background: color, color: "white" } : undefined}
+                  >
+                    {!e.all_day && <span className="h-1.5 w-1.5 shrink-0 rounded-full" style={{ background: color }} />}
+                    {!e.all_day && <span className="hidden text-muted sm:inline">{fmtTime(new Date(e.start_at))}</span>}
+                    <span className="truncate">{e.title}</span>
+                  </button>
+                );
+              })}
+              {list.length > MAX_PER_CELL && (
+                <button onClick={() => onPickDay(d)} className="px-1 text-[11px] text-muted hover:underline">
+                  +{list.length - MAX_PER_CELL} more
+                </button>
+              )}
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}

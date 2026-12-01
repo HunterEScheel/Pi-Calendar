@@ -4,21 +4,21 @@ A self-contained calendar. There's no Google or other external calendar; you bri
 
 | Part | Folder | Runs on | What it does |
 |---|---|---|---|
-| **API** | `api/` | Your shared Supabase project (own `picalendar` schema) | Stores calendars and events in UTC, enforces per-user access with RLS, pushes changes over websockets, serves the Pi feed |
-| **Website + PWA** | `web/` | Vercel (Next.js 16) | Discord sign-in with admin approval (approved = view, admin = edit). 1 day / 3 days / 1 week / 1 month views with prev/next, Today, jump-to-date, swipe and keyboard navigation. Create, edit and delete events, including **repeating events** (edit or delete one occurrence or the whole series). **Mark complete**, notes, **.ics import**, an **AI assistant** (OpenAI) that checks whether you're busy and adds events to a calendar you name. Manage calendars (name, color, order, show on web / Pi) and pair Pi displays |
+| **API** | `api/` | Your shared Supabase project (own `picalendar` schema + `picalendar-*` Edge Functions) | Stores everything in UTC with RLS access control, handles repeating events, `.ics` import and the OpenAI assistant, pushes changes over websockets, serves the Pi feed |
+| **Website + PWA** | `web/` | Vercel (static Vite + React app) | Discord sign-in with admin approval (approved = view, admin = edit). 1 day / 3 days / 1 week / 1 month views with prev/next, Today, jump-to-date, swipe and keyboard navigation. Create, edit and delete events, including **repeating events** (edit or delete one occurrence or the whole series). **Mark complete**, notes, **.ics import**, an **AI assistant** (OpenAI) that checks whether you're busy and adds events to a calendar you name. Manage calendars (name, color, order, show on web / Pi) and pair Pi displays |
 | **Pi OS** | `pi/` | Raspberry Pi Zero W | Read-only 2-day kiosk display (today + tomorrow). Events are grouped by calendar (one lane per calendar inside each day, overlapping events side by side), with all-day events, a now line, "Now / Next", and extra info: location, link marker, completion ✓, notes |
 
 ```
- Web / PWA ──► Next.js API routes ──► Postgres (picalendar schema, UTC)
-     ▲                                     │ triggers
-     └──── postgres_changes (RLS) ◄────────┤
-                                           ▼
+ Web / PWA (Vite) ──► Supabase: tables (RLS) + picalendar-* Edge Functions ──► Postgres (UTC)
+     ▲                                                                           │ triggers
+     └──────────────── postgres_changes (RLS) ◄──────────────────────────────────┤
+                                                                                 ▼
  Pi Zero W ◄── broadcast "changed" ping ── realtime.send() ; Pi then refetches picalendar-device-feed
 ```
 
 **Time:** instants are `timestamptz` (UTC). Browsers show local time. Each Pi uses the zone set for it on the website. All-day events are stored as dates and never shift. Repeating events expand in the wall-clock time of their zone, so "9am every Monday" stays at 9am across DST changes.
 
-**Repeating events** are stored as a series (RRULE) and expanded into individual rows from 2 years back to 2 years ahead. A daily Vercel Cron keeps that window rolling forward. Editing "this event" detaches one occurrence. Editing "all events" regenerates the series and keeps completion marks and notes on occurrences that keep the same time.
+**Repeating events** are stored as a series (RRULE) and expanded into individual rows from 2 years back to 2 years ahead. A daily `pg_cron` job (`api/cron.sql`) keeps that window rolling forward. Editing "this event" detaches one occurrence. Editing "all events" regenerates the series and keeps completion marks and notes on occurrences that keep the same time.
 
 **.ics import** handles Google, Outlook and Apple exports: IANA, VTIMEZONE and Windows zone ids, floating times, all-day events, RRULE, EXDATE, edited occurrences (RECURRENCE-ID) and cancelled occurrences. Importing the same file again updates events by UID instead of duplicating them.
 
@@ -35,29 +35,33 @@ Nothing here touches other apps. All tables, functions and triggers live in the 
 3. **Discord login:**
    - In the [Discord Developer Portal](https://discord.com/developers/applications), click **New Application** → **OAuth2**. Copy the **Client ID**, reset and copy the **Client Secret**, and add the redirect `https://<project-ref>.supabase.co/auth/v1/callback`.
    - In Supabase → **Authentication → Sign In / Providers → Discord**, turn it on and paste the ID and secret.
-   - In **Authentication → URL Configuration**, add `https://<your-app>.vercel.app/auth/callback` and `http://localhost:3000/auth/callback` to **Redirect URLs**. Leave your Site URL as it is if other apps use it.
+   - In **Authentication → URL Configuration**, add `https://<your-app>.vercel.app/**` and `http://localhost:5173/**` to **Redirect URLs**. Leave your Site URL as it is if other apps use it.
 4. **Realtime:** make sure public channels are allowed (Realtime → Settings). Pi devices listen on an unguessable topic that only carries "changed" pings.
-5. **Edge functions** (for the Pi):
+5. **Edge functions:**
    ```bash
    cd api
    ```
    ```bash
-   supabase link --project-ref <project-ref>
+   npx supabase link --project-ref <project-ref>
    ```
    ```bash
-   supabase functions deploy picalendar-device-pair picalendar-device-feed
+   npx supabase secrets set OPENAI_API_KEY=sk-...
    ```
-   In the dashboard, confirm **Verify JWT** is off for both. `config.toml` sets this.
+   ```bash
+   npx supabase functions deploy picalendar-events picalendar-import picalendar-assistant picalendar-extend-series picalendar-device-pair picalendar-device-feed
+   ```
+   `config.toml` turns **Verify JWT** off for all of them, because each one checks its caller itself. Confirm that in the dashboard. You can set `OPENAI_MODEL` the same way; it defaults to `gpt-5`.
+6. **Daily job:** open [`api/cron.sql`](api/cron.sql), replace `YOUR_PROJECT_REF`, and run it in the SQL editor. There's no secret to copy: the database made its own token in step 1.
 
 ### 2. Website (`web/`) on Vercel
-Import the repo with **root directory `web`** and set the variables from [`web/.env.example`](web/.env.example):
+Import the repo with **Root Directory `web`**. `vercel.json` sets the Vite build. Keep **"Include files outside the root directory"** on, because the app imports one shared file from `api/`. Only two variables, both public:
 
-| Variable | Notes |
+| Variable | Value |
 |---|---|
-| `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | public |
-| `SUPABASE_SECRET_KEY` | server only. Used for Pi pairing and the daily cron |
-| `CRON_SECRET` | any long random string. Vercel Cron sends it to `/api/cron/extend-series` (schedule in `vercel.json`) |
-| `OPENAI_API_KEY`, `OPENAI_MODEL` | AI assistant. The model defaults to `gpt-5` |
+| `VITE_SUPABASE_URL` | `https://<project-ref>.supabase.co` |
+| `VITE_SUPABASE_ANON_KEY` | the anon or publishable key |
+
+No secrets live on Vercel. The OpenAI key and everything server-side live in Supabase.
 
 **Make yourself admin (once):** sign in on the website. You'll see "Waiting for approval", and your row is now in `picalendar.users`. Then run this in the Supabase SQL editor:
 ```sql
@@ -76,7 +80,7 @@ It's one shared calendar (e.g. a household). `picalendar.users` controls who get
 
 Anyone in your shared Supabase project's `auth.users` who signs in with Discord appears under **People** as pending, and can't see anything until approved. There's always at least one admin: the database refuses to remove the last one.
 
-Local dev: copy `.env.example` to `.env.local`, run `npm install`, then `npm run dev`. Tests: `npm test`.
+Local dev: copy `web/.env.example` to `web/.env.local`, run `npm install`, then `npm run dev`. Tests: `npm test` (web), and `npx deno test --import-map supabase/functions/import_map.json supabase/functions/_shared/` (from `api/`).
 
 **PWA:** on a phone, open the site and use "Add to Home Screen" (iOS Safari) or "Install app" (Android Chrome).
 
