@@ -1,0 +1,89 @@
+import unittest
+from datetime import datetime
+from zoneinfo import ZoneInfo
+
+from picalendar.layout import layout_day, layout_overlaps, lanes_for
+from picalendar.model import Calendar, Event, parse_feed
+
+TZ = ZoneInfo("America/Chicago")
+
+
+def ev(id, cal, sh, eh, day=1):
+    return Event(id=id, calendar_id=cal, title=id, all_day=False, color="#000",
+                 start=datetime(2026, 12, day, int(sh), int(sh % 1 * 60), tzinfo=TZ),
+                 end=datetime(2026, 12, day, int(eh), int(eh % 1 * 60), tzinfo=TZ))
+
+
+class LayoutOverlaps(unittest.TestCase):
+    def run_layout(self, items):
+        r = layout_overlaps(items, lambda x: (x[1], x[2]))
+        return {p.item[0]: (p.col, p.cols) for p in r}
+
+    def test_full_width(self):
+        self.assertEqual(self.run_layout([("a", 9, 10), ("b", 10, 11)]), {"a": (0, 1), "b": (0, 1)})
+
+    def test_split(self):
+        self.assertEqual(self.run_layout([("a", 9, 11), ("b", 10, 12)]), {"a": (0, 2), "b": (1, 2)})
+
+    def test_reuse_columns(self):
+        self.assertEqual(self.run_layout([("a", 9, 12), ("b", 9, 10), ("c", 10, 11)]),
+                         {"a": (0, 2), "b": (1, 2), "c": (1, 2)})
+
+    def test_transitive(self):
+        self.assertEqual(self.run_layout([("a", 9, 10.5), ("b", 10, 11.5), ("c", 11, 12), ("d", 13, 14)]),
+                         {"a": (0, 2), "b": (1, 2), "c": (0, 2), "d": (0, 1)})
+
+
+class DayLayoutTest(unittest.TestCase):
+    def setUp(self):
+        self.cals = [Calendar("w", "Work", "#f00", 0), Calendar("h", "Home", "#0f0", 1)]
+        self.day = datetime(2026, 12, 1, tzinfo=TZ)
+
+    def test_lanes_group_by_calendar(self):
+        events = [ev("w1", "w", 9, 10), ev("h1", "h", 9, 10), ev("h2", "h", 9.5, 11)]
+        lanes = lanes_for(self.cals, events, "lanes")
+        self.assertEqual(lanes, ["w", "h"])
+        dl = layout_day(self.day, events, lanes, {"w": 0, "h": 1}, 7, 22)
+        pos = {b.event.id: (round(b.x0, 3), round(b.x1, 3)) for b in dl.blocks}
+        self.assertEqual(pos["w1"], (0.0, 0.5))      # work lane, alone
+        self.assertEqual(pos["h1"], (0.5, 0.75))     # home lane, split with h2
+        self.assertEqual(pos["h2"], (0.75, 1.0))
+
+    def test_merged_mode_overlaps_across_calendars(self):
+        events = [ev("w1", "w", 9, 10), ev("h1", "h", 9, 10)]
+        lanes = lanes_for(self.cals, events, "merged")
+        dl = layout_day(self.day, events, lanes, {"w": 0, "h": 1}, 7, 22)
+        pos = {b.event.id: (b.x0, b.x1) for b in dl.blocks}
+        self.assertEqual(pos, {"w1": (0.0, 0.5), "h1": (0.5, 1.0)})
+
+    def test_hidden_and_clipped(self):
+        events = [ev("early", "w", 5, 6), ev("late", "w", 22.5, 23), ev("span", "w", 6, 8)]
+        dl = layout_day(self.day, events, ["w"], {}, 7, 22)
+        self.assertEqual((dl.hidden_before, dl.hidden_after), (1, 1))
+        self.assertTrue(dl.blocks[0].clipped_top)
+        self.assertAlmostEqual(dl.blocks[0].y0, 0.0)
+
+
+class FeedParsing(unittest.TestCase):
+    def test_utc_to_local_and_all_day(self):
+        snap = parse_feed({
+            "device": {"name": "Kitchen", "timezone": "America/Chicago", "days": 3,
+                       "day_start_hour": 7, "day_end_hour": 22, "channel": "abc"},
+            "calendars": [{"id": "c1", "summary": "Family", "display_name": None, "color": "#123456"}],
+            "events": [
+                {"id": "e1", "calendar_id": "c1", "title": "Dinner", "all_day": False,
+                 "start_at": "2026-12-02T00:30:00+00:00", "end_at": "2026-12-02T01:30:00+00:00"},
+                {"id": "e2", "calendar_id": "c1", "title": "Holiday", "all_day": True,
+                 "start_at": "2026-12-01T00:00:00+00:00", "end_at": "2026-12-02T00:00:00+00:00",
+                 "start_date": "2026-12-01", "end_date": "2026-12-02", "completed_at": "2026-12-01T10:00:00Z"},
+            ],
+        })
+        dinner = next(e for e in snap.events if e.id == "e1")
+        self.assertEqual((dinner.start.day, dinner.start.hour, dinner.start.minute), (1, 18, 30))
+        hol = next(e for e in snap.events if e.id == "e2")
+        self.assertEqual((hol.start.day, hol.start.hour), (1, 0))
+        self.assertTrue(hol.completed)
+
+
+if __name__ == "__main__":
+    unittest.main()

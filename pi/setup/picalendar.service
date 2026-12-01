@@ -1,0 +1,33 @@
+[Unit]
+Description=Pi Calendar display
+Wants=network-online.target
+After=network-online.target systemd-user-sessions.service
+Conflicts=getty@tty1.service
+
+[Service]
+Type=simple
+User=picalendar
+Group=picalendar
+SupplementaryGroups=video render input tty
+EnvironmentFile=/etc/picalendar.env
+Environment=PYTHONUNBUFFERED=1
+Environment=SDL_VIDEODRIVER=kmsdrm
+WorkingDirectory=/opt/picalendar
+ExecStart=/usr/bin/python3 -m picalendar
+Restart=always
+RestartSec=5
+StateDirectory=picalendar
+StateDirectoryMode=0700
+TTYPath=/dev/tty1
+StandardInput=tty-force
+StandardOutput=journal
+StandardError=journal
+# Hardening
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=/var/lib/picalendar
+
+[Install]
+WantedBy=multi-user.target

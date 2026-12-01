@@ -1,0 +1,76 @@
+#!/usr/bin/env bash
+# Turns a fresh Raspberry Pi OS Lite (Bookworm, 32-bit) on a Pi Zero W into a
+# dedicated Pi Calendar appliance. Run on the Pi from a checkout of this repo:
+#
+#   sudo ./pi/setup/install.sh [--read-only]
+#
+# Idempotent: safe to re-run after `git pull` to update the app.
+set -euo pipefail
+
+if [[ $EUID -ne 0 ]]; then echo "run with sudo" >&2; exit 1; fi
+READ_ONLY=0
+[[ "${1:-}" == "--read-only" ]] && READ_ONLY=1
+
+SRC="$(cd "$(dirname "$0")/.." && pwd)"
+APP=/opt/picalendar
+BOOT=/boot/firmware
+[[ -d $BOOT ]] || BOOT=/boot
+
+echo "==> Packages (all from apt: no compiling on the Zero W)"
+apt-get update
+apt-get install -y --no-install-recommends \
+  python3 python3-pygame python3-requests python3-websocket \
+  fonts-dejavu-core tzdata ca-certificates
+
+echo "==> App user and files"
+id picalendar &>/dev/null || useradd --system --home-dir /var/lib/picalendar --shell /usr/sbin/nologin picalendar
+usermod -aG video,render,input picalendar
+install -d -m 0755 "$APP"
+rm -rf "$APP/picalendar"
+cp -r "$SRC/picalendar" "$APP/"
+find "$APP" -name '__pycache__' -prune -exec rm -rf {} +
+if [[ ! -f /etc/picalendar.env ]]; then
+  install -m 0644 "$SRC/setup/picalendar.env.example" /etc/picalendar.env
+  echo "!! Edit /etc/picalendar.env (Supabase URL + publishable key), then: sudo systemctl restart picalendar"
+fi
+install -m 0644 "$SRC/setup/picalendar.service" /etc/systemd/system/picalendar.service
+
+echo "==> Appliance tuning"
+# Free RAM and CPU on the single-core Zero W.
+for svc in bluetooth hciuart triggerhappy ModemManager avahi-daemon cups apt-daily.timer apt-daily-upgrade.timer man-db.timer; do
+  systemctl disable --now "$svc" 2>/dev/null || true
+done
+# Console: no blanking, no boot text/cursor on the display.
+CMDLINE="$BOOT/cmdline.txt"
+if ! grep -q "consoleblank=0" "$CMDLINE"; then
+  sed -i '1 s/$/ consoleblank=0 logo.nologo vt.global_cursor_default=0 quiet loglevel=3/' "$CMDLINE"
+fi
+CONFIG="$BOOT/config.txt"
+grep -q "^# picalendar" "$CONFIG" || cat >> "$CONFIG" <<'CFG'
+
+# picalendar
+disable_splash=1
+dtoverlay=disable-bt
+gpu_mem=64
+# KMS driver for SDL kmsdrm (default on Bookworm; kept explicit)
+dtoverlay=vc4-kms-v3d
+CFG
+# Keep the clock right; the display shows it.
+timedatectl set-ntp true || true
+# Keep logs in RAM-friendly bounds.
+mkdir -p /etc/systemd/journald.conf.d
+printf '[Journal]\nSystemMaxUse=20M\n' > /etc/systemd/journald.conf.d/picalendar.conf
+
+systemctl daemon-reload
+systemctl disable getty@tty1.service 2>/dev/null || true
+systemctl enable picalendar.service
+systemctl restart picalendar.service || true
+
+if [[ $READ_ONLY == 1 ]]; then
+  echo "==> Enabling read-only root (overlayfs). Device secret lives in /var/lib/picalendar,"
+  echo "    so pair the display BEFORE enabling this or pairing is lost on reboot."
+  raspi-config nonint do_overlayfs 0
+  echo "Reboot to apply. Disable later with: sudo raspi-config nonint do_overlayfs 1"
+fi
+
+echo "==> Done. Logs: journalctl -u picalendar -f"

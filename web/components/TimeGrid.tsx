@@ -1,0 +1,174 @@
+"use client";
+import { useEffect, useMemo, useRef, useState } from "react";
+import type { CalEvent, Calendar } from "@/lib/types";
+import { addDays, eventBounds, fmtTime, sameDay } from "@/lib/time";
+import { layoutOverlaps } from "@/lib/layout";
+
+const HOUR_PX = 48;
+
+export function eventColor(e: CalEvent, cal?: Calendar) {
+  return e.color ?? cal?.color ?? "#4285f4";
+}
+
+export default function TimeGrid({
+  days,
+  events,
+  calById,
+  onSelect,
+  onCreate,
+}: {
+  days: Date[];
+  events: CalEvent[];
+  calById: Map<string, Calendar>;
+  onSelect: (e: CalEvent) => void;
+  onCreate: (start: Date, allDay?: boolean) => void;
+}) {
+  const scroller = useRef<HTMLDivElement>(null);
+  const [now, setNow] = useState(() => new Date());
+
+  useEffect(() => {
+    const t = setInterval(() => setNow(new Date()), 60_000);
+    return () => clearInterval(t);
+  }, []);
+  useEffect(() => {
+    scroller.current?.scrollTo({ top: HOUR_PX * 7 });
+  }, []);
+
+  const order = (e: CalEvent) => calById.get(e.calendar_id)?.sort_order ?? 0;
+
+  const { allDayByDay, timedByDay } = useMemo(() => {
+    const allDayByDay = days.map(() => [] as CalEvent[]);
+    const timedByDay = days.map(() => [] as { e: CalEvent; s: number; en: number }[]);
+    for (const e of events) {
+      const { start, end } = eventBounds(e);
+      days.forEach((d, i) => {
+        const ds = d.getTime();
+        const de = addDays(d, 1).getTime();
+        if (start.getTime() >= de || end.getTime() <= ds) return;
+        if (e.all_day) allDayByDay[i].push(e);
+        else timedByDay[i].push({ e, s: Math.max(start.getTime(), ds), en: Math.min(end.getTime(), de) });
+      });
+    }
+    return { allDayByDay, timedByDay };
+  }, [days, events]);
+
+  const hasAllDay = allDayByDay.some((l) => l.length);
+
+  return (
+    <div className="flex h-full flex-col">
+      {/* Day headers + all-day strip */}
+      <div className="flex border-b border-line bg-panel">
+        <div className="w-12 shrink-0" />
+        {days.map((d, i) => {
+          const today = sameDay(d, now);
+          return (
+            <div key={i} className="min-w-0 flex-1 border-l border-line">
+              <div className="py-1.5 text-center">
+                <div className={`text-[11px] uppercase ${today ? "text-accent" : "text-muted"}`}>
+                  {d.toLocaleDateString(undefined, { weekday: "short" })}
+                </div>
+                <div
+                  className={`mx-auto grid h-8 w-8 place-items-center rounded-full text-lg ${today ? "bg-accent text-white" : ""}`}
+                >
+                  {d.getDate()}
+                </div>
+              </div>
+              {hasAllDay && (
+                <div className="min-h-6 space-y-0.5 px-0.5 pb-1" onDoubleClick={() => onCreate(d, true)}>
+                  {allDayByDay[i].map((e) => (
+                    <button
+                      key={e.id}
+                      onClick={() => onSelect(e)}
+                      className={`block w-full truncate rounded px-1.5 py-0.5 text-left text-xs text-white ${e.completed_at ? "line-through opacity-60" : ""}`}
+                      style={{ background: eventColor(e, calById.get(e.calendar_id)) }}
+                    >
+                      {e.title}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </div>
+
+      {/* Hour grid */}
+      <div ref={scroller} className="relative min-h-0 flex-1 overflow-y-auto">
+        <div className="flex" style={{ height: HOUR_PX * 24 }}>
+          <div className="relative w-12 shrink-0">
+            {Array.from({ length: 23 }, (_, h) => (
+              <div key={h} className="absolute right-1.5 -translate-y-1/2 text-[10px] text-muted" style={{ top: (h + 1) * HOUR_PX }}>
+                {fmtTime(new Date(2000, 0, 1, h + 1)).replace(":00", "")}
+              </div>
+            ))}
+          </div>
+          {days.map((d, i) => {
+            const placed = layoutOverlaps(
+              timedByDay[i],
+              (x) => ({ start: x.s, end: x.en }),
+              (a, b) => order(a.e) - order(b.e),
+            );
+            const dayStart = d.getTime();
+            return (
+              <div
+                key={i}
+                className="relative min-w-0 flex-1 border-l border-line"
+                onClick={(ev) => {
+                  if (ev.target !== ev.currentTarget) return;
+                  const y = ev.nativeEvent.offsetY;
+                  const mins = Math.floor((y / HOUR_PX) * 2) * 30;
+                  onCreate(new Date(d.getFullYear(), d.getMonth(), d.getDate(), 0, mins));
+                }}
+              >
+                {Array.from({ length: 24 }, (_, h) => (
+                  <div key={h} className="pointer-events-none absolute inset-x-0 border-t border-line" style={{ top: h * HOUR_PX }} />
+                ))}
+                {placed.map(({ item: { e, s, en }, col, cols }) => {
+                  const top = ((s - dayStart) / 3600_000) * HOUR_PX;
+                  const height = Math.max(((en - s) / 3600_000) * HOUR_PX - 2, 18);
+                  const color = eventColor(e, calById.get(e.calendar_id));
+                  const short = height < 36;
+                  return (
+                    <button
+                      key={e.id}
+                      onClick={() => onSelect(e)}
+                      className={`absolute overflow-hidden rounded-md border border-white/40 px-1.5 py-0.5 text-left text-xs leading-tight text-white shadow-sm hover:z-10 hover:brightness-110 ${e.completed_at ? "opacity-55" : ""} ${e.transparency === "transparent" ? "bg-stripes" : ""}`}
+                      style={{
+                        top,
+                        height,
+                        left: `calc(${(col / cols) * 100}% + 1px)`,
+                        width: `calc(${100 / cols}% - 3px)`,
+                        background: color,
+                      }}
+                      title={e.title}
+                    >
+                      <div className={`truncate font-medium ${e.completed_at ? "line-through" : ""}`}>
+                        {e.completed_at && "✓ "}
+                        {e.title}
+                        {short && <span className="font-normal opacity-90">, {fmtTime(new Date(e.start_at))}</span>}
+                      </div>
+                      {!short && (
+                        <div className="truncate opacity-90">
+                          {fmtTime(new Date(e.start_at))} – {fmtTime(new Date(e.end_at))}
+                        </div>
+                      )}
+                      {!short && height > 54 && e.location && <div className="truncate opacity-80">{e.location}</div>}
+                    </button>
+                  );
+                })}
+                {sameDay(d, now) && (
+                  <div
+                    className="pointer-events-none absolute inset-x-0 z-20 border-t-2 border-now"
+                    style={{ top: ((now.getTime() - dayStart) / 3600_000) * HOUR_PX }}
+                  >
+                    <div className="-mt-[5px] -ml-[5px] h-2 w-2 rounded-full bg-now" />
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    </div>
+  );
+}

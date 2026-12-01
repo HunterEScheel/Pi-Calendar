@@ -1,0 +1,11 @@
+node_modules/
+.next/
+.env
+.env*.local
+*.tsbuildinfo
+.vercel
+__pycache__/
+*.pyc
+preview.png
+api/supabase/.temp/
+api/supabase/.branches/
