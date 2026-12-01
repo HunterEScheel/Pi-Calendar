@@ -80,7 +80,7 @@ It's one shared calendar (e.g. a household). `picalendar.users` controls who get
 
 Anyone in your shared Supabase project's `auth.users` who signs in with Discord appears under **People** as pending, and can't see anything until approved. There's always at least one admin: the database refuses to remove the last one.
 
-Local dev: copy `web/.env.example` to `web/.env.local`, run `npm install`, then `npm run dev`. Tests: `npm test` (web), and `npx deno test --import-map supabase/functions/import_map.json supabase/functions/_shared/` (from `api/`).
+Local dev: copy `web/.env.example` to `web/.env.local`, run `npm install`, then `npm run dev`. Tests: `npm test` (web), and `npx deno test --config supabase/functions/deno.json supabase/functions/_shared/` (from `api/`).
 
 **PWA:** on a phone, open the site and use "Add to Home Screen" (iOS Safari) or "Install app" (Android Chrome).
 

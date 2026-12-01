@@ -5,26 +5,21 @@
 project_id = "pi-calendar"
 
 # All functions verify callers themselves (user JWT, device secret, or cron token).
+# Dependencies are pinned in each function's deno.json.
 [functions.picalendar-device-pair]
 verify_jwt = false
-import_map = "./functions/import_map.json"
 
 [functions.picalendar-device-feed]
 verify_jwt = false
-import_map = "./functions/import_map.json"
 
 [functions.picalendar-events]
 verify_jwt = false
-import_map = "./functions/import_map.json"
 
 [functions.picalendar-import]
 verify_jwt = false
-import_map = "./functions/import_map.json"
 
 [functions.picalendar-assistant]
 verify_jwt = false
-import_map = "./functions/import_map.json"
 
 [functions.picalendar-extend-series]
 verify_jwt = false
-import_map = "./functions/import_map.json"
