@@ -3,6 +3,14 @@ import type { CalEvent } from "./types";
 
 export type View = "day" | "3day" | "week" | "month";
 
+/** View options shown in the UI, with keyboard shortcuts. */
+export const VIEWS: { id: View; label: string; short: string; keys: string[] }[] = [
+  { id: "day", label: "1 day", short: "1D", keys: ["1", "d"] },
+  { id: "3day", label: "3 days", short: "3D", keys: ["3", "x"] },
+  { id: "week", label: "1 week", short: "1W", keys: ["7", "w"] },
+  { id: "month", label: "1 month", short: "1M", keys: ["m"] },
+];
+
 export const MS_HOUR = 3600_000;
 export const MS_DAY = 86400_000;
 

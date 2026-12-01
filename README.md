@@ -5,7 +5,7 @@ Three parts:
 | Part | Folder | Runs on | What it does |
 |---|---|---|---|
 | **API** | `api/` | Supabase (Postgres, Edge Functions, Realtime, pg_cron) | Polls Google Calendar every 10 minutes, mirrors calendars and events into Postgres, and pushes changes over websockets |
-| **Website + PWA** | `web/` | Vercel (Next.js 16) | Google-Calendar-style app: day, 3-day, week, and month views; create/edit/delete events; **mark events complete**; private notes; an **AI assistant** (OpenAI) that checks whether you're busy and adds events to a calendar you pick; choose which calendars show on the web and on the Pi; pair Pi displays |
+| **Website + PWA** | `web/` | Vercel (Next.js 16) | Google-Calendar-style app: 1 day, 3 days, 1 week, and 1 month views with prev/next, Today, jump-to-date, swipe and keyboard navigation; create/edit/delete events; **mark events complete**; private notes; an **AI assistant** (OpenAI) that checks whether you're busy and adds events to a calendar you pick; choose which calendars show on the web and on the Pi; pair Pi displays |
 | **Pi OS** | `pi/` | Raspberry Pi Zero W (ARMv6, 512 MB) | Read-only 2-day kiosk display (today + tomorrow). Events are grouped by calendar (one lane per calendar inside each day, overlapping events side by side), with all-day events, a now line, "Now / Next", and extra info: location, video-call marker, completion ✓, notes |
 
 ```
