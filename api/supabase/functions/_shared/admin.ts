@@ -1,9 +1,13 @@
 import { createClient } from "jsr:@supabase/supabase-js@2";
 
-/** Service-role client. Bypasses RLS: only use after authenticating the caller yourself. */
+/**
+ * Service-role client bound to the `picalendar` schema (this app shares its
+ * Supabase project with others). Bypasses RLS: authenticate the caller first.
+ */
 export function adminClient() {
   return createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, {
     auth: { persistSession: false, autoRefreshToken: false },
+    db: { schema: "picalendar" },
   });
 }
 

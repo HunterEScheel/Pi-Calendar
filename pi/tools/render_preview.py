@@ -47,9 +47,9 @@ def sample_feed(now_utc: datetime) -> dict:
         "device": {"name": "Kitchen", "timezone": "America/Chicago", "days": 2,
                    "day_start_hour": 6, "day_end_hour": 22, "channel": "x"},
         "calendars": [
-            {"id": "work", "summary": "Work", "color": "#4285f4"},
-            {"id": "family", "summary": "Family", "color": "#f4511e"},
-            {"id": "fitness", "summary": "Fitness", "color": "#33b679"},
+            {"id": "work", "name": "Work", "color": "#4285f4"},
+            {"id": "family", "name": "Family", "color": "#f4511e"},
+            {"id": "fitness", "name": "Fitness", "color": "#33b679"},
         ],
         "events": events,
     }

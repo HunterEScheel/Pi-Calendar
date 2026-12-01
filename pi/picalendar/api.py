@@ -43,13 +43,13 @@ class Api:
         self.session.headers.update({"apikey": key, "User-Agent": "picalendar/1.0"})
 
     def pair(self) -> dict:
-        r = self.session.post(f"{self.base}/device-pair", json={"secret_hash": self.identity.secret_hash}, timeout=TIMEOUT)
+        r = self.session.post(f"{self.base}/picalendar-device-pair", json={"secret_hash": self.identity.secret_hash}, timeout=TIMEOUT)
         r.raise_for_status()
         return r.json()
 
     def feed(self) -> dict | None:
         """Returns the feed, or None if the server no longer knows this device."""
-        r = self.session.get(f"{self.base}/device-feed", headers={"x-device-secret": self.identity.secret}, timeout=TIMEOUT)
+        r = self.session.get(f"{self.base}/picalendar-device-feed", headers={"x-device-secret": self.identity.secret}, timeout=TIMEOUT)
         if r.status_code == 401:
             return None
         r.raise_for_status()

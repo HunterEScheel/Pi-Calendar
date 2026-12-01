@@ -1,26 +1,57 @@
 "use client";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import Link from "next/link";
 import { supabaseBrowser } from "@/lib/supabase/client";
-import { calendarName, type Calendar, type Device } from "@/lib/types";
+import { CALENDAR_COLUMNS, PALETTE, type Calendar, type Device } from "@/lib/types";
 import { localTimeZone } from "@/lib/time";
 
 export default function SettingsClient({
+  userId,
   initialCalendars,
   initialDevices,
 }: {
+  userId: string;
   initialCalendars: Calendar[];
   initialDevices: Device[];
 }) {
   const supabase = supabaseBrowser();
   const [calendars, setCalendars] = useState(initialCalendars);
   const [devices, setDevices] = useState(initialDevices);
+  const [newCal, setNewCal] = useState("");
   const [code, setCode] = useState("");
   const [pairMsg, setPairMsg] = useState<{ ok: boolean; text: string } | null>(null);
 
+  const reloadCalendars = async () => {
+    const { data } = await supabase.from("calendars").select(CALENDAR_COLUMNS).order("sort_order").order("name");
+    if (data) setCalendars(data as Calendar[]);
+  };
+
   const updateCal = async (id: string, patch: Partial<Calendar>) => {
     setCalendars((cs) => cs.map((c) => (c.id === id ? { ...c, ...patch } : c)));
-    await supabase.from("calendars").update(patch).eq("id", id);
+    const { error } = await supabase.from("calendars").update(patch).eq("id", id);
+    if (error) alert(error.message);
+  };
+
+  const addCalendar = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const name = newCal.trim();
+    if (!name) return;
+    const { error } = await supabase.from("calendars").insert({
+      user_id: userId,
+      name,
+      color: PALETTE[calendars.length % PALETTE.length],
+      sort_order: calendars.length,
+    });
+    if (error) return alert(error.message);
+    setNewCal("");
+    reloadCalendars();
+  };
+
+  const deleteCalendar = async (c: Calendar) => {
+    if (!confirm(`Delete "${c.name}" and all of its events? This can't be undone.`)) return;
+    const { error } = await supabase.from("calendars").delete().eq("id", c.id);
+    if (error) return alert(error.message);
+    setCalendars((cs) => cs.filter((x) => x.id !== c.id));
   };
 
   const move = async (idx: number, dir: -1 | 1) => {
@@ -39,7 +70,8 @@ export default function SettingsClient({
 
   const refreshDevices = async () => {
     const { data } = await supabase.from("devices")
-      .select("id, name, timezone, days, day_start_hour, day_end_hour, last_seen_at, created_at").order("created_at");
+      .select("id, name, timezone, days, day_start_hour, day_end_hour, last_seen_at, created_at")
+      .eq("user_id", userId).order("created_at");
     if (data) setDevices(data as Device[]);
   };
 
@@ -77,7 +109,7 @@ export default function SettingsClient({
     <div className="mx-auto max-w-3xl space-y-8 p-4 pb-16 pt-[max(1rem,env(safe-area-inset-top))]">
       <div className="flex items-center gap-3">
         <Link href="/" className="rounded-lg px-2 py-1 hover:bg-line">← Back</Link>
-        <h1 className="text-xl font-semibold">Calendars &amp; devices</h1>
+        <h1 className="text-xl font-semibold">Settings</h1>
       </div>
 
       <section className="rounded-2xl border border-line bg-panel p-4">
@@ -92,26 +124,32 @@ export default function SettingsClient({
                 <button className="text-xs text-muted hover:text-fg disabled:opacity-30" disabled={i === 0} onClick={() => move(i, -1)} aria-label="Move up">▲</button>
                 <button className="text-xs text-muted hover:text-fg disabled:opacity-30" disabled={i === calendars.length - 1} onClick={() => move(i, 1)} aria-label="Move down">▼</button>
               </div>
-              <span className="h-3 w-3 shrink-0 rounded-full" style={{ background: c.color }} />
+              <label className="relative h-5 w-5 shrink-0 cursor-pointer overflow-hidden rounded-full" style={{ background: c.color }} title="Change color">
+                <input type="color" className="absolute inset-0 !h-full !w-full cursor-pointer !border-0 !p-0 opacity-0"
+                  value={c.color} onChange={(e) => updateCal(c.id, { color: e.target.value })} />
+              </label>
               <input
                 className="!w-auto min-w-0 flex-1 !border-transparent !bg-transparent hover:!border-line focus:!border-line"
-                defaultValue={calendarName(c)}
+                defaultValue={c.name}
                 onBlur={(e) => {
                   const v = e.target.value.trim();
-                  const display_name = !v || v === c.summary ? null : v;
-                  if (display_name !== c.display_name) updateCal(c.id, { display_name });
+                  if (v && v !== c.name) updateCal(c.id, { name: v });
                 }}
-                title={c.summary}
               />
-              <span className="text-xs text-muted">{c.access_role === "owner" || c.access_role === "writer" ? "" : "read-only"}</span>
+              {c.source === "ics" && <span className="text-xs text-muted">imported</span>}
               <Toggle label="Web" on={c.show_on_web} onChange={(v) => updateCal(c.id, { show_on_web: v })} />
               <Toggle label="Pi" on={c.show_on_pi} onChange={(v) => updateCal(c.id, { show_on_pi: v })} />
-              <Toggle label="Sync" on={c.sync_enabled} onChange={(v) => updateCal(c.id, { sync_enabled: v })} />
+              <button onClick={() => deleteCalendar(c)} className="text-xs text-red-600 hover:underline">Delete</button>
             </div>
           ))}
-          {calendars.length === 0 && <p className="py-3 text-sm text-muted">No calendars yet. Use “Sync now” on the main page.</p>}
         </div>
+        <form onSubmit={addCalendar} className="mt-3 flex gap-2">
+          <input value={newCal} onChange={(e) => setNewCal(e.target.value)} placeholder="New calendar name" maxLength={200} />
+          <button className="shrink-0 rounded-lg bg-accent px-4 text-sm font-medium text-white disabled:opacity-50" disabled={!newCal.trim()}>Add</button>
+        </form>
       </section>
+
+      <ImportSection calendars={calendars} onImported={reloadCalendars} />
 
       <section className="rounded-2xl border border-line bg-panel p-4">
         <h2 className="font-semibold">Pi displays</h2>
@@ -164,6 +202,76 @@ export default function SettingsClient({
         </div>
       </section>
     </div>
+  );
+}
+
+function ImportSection({ calendars, onImported }: { calendars: Calendar[]; onImported: () => void }) {
+  const fileRef = useRef<HTMLInputElement>(null);
+  const [file, setFile] = useState<File | null>(null);
+  const [target, setTarget] = useState<string>("new");
+  const [newName, setNewName] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!file) return;
+    setBusy(true);
+    setMsg(null);
+    const form = new FormData();
+    form.set("file", file);
+    form.set("timeZone", localTimeZone());
+    if (target === "new") form.set("newCalendarName", newName.trim());
+    else form.set("calendarId", target);
+    try {
+      const res = await fetch("/api/import", { method: "POST", body: form });
+      const j = await res.json();
+      if (!res.ok) throw new Error(j.error ?? "Import failed");
+      const parts = [`${j.events} event${j.events === 1 ? "" : "s"}`, `${j.series} repeating`];
+      if (j.overrides) parts.push(`${j.overrides} edited occurrence${j.overrides === 1 ? "" : "s"}`);
+      if (j.skipped) parts.push(`${j.skipped} skipped`);
+      setMsg({ ok: true, text: `Imported into "${j.calendarName}": ${parts.join(", ")}.` });
+      setFile(null);
+      setNewName("");
+      if (fileRef.current) fileRef.current.value = "";
+      onImported();
+    } catch (err) {
+      setMsg({ ok: false, text: err instanceof Error ? err.message : "Import failed" });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <section className="rounded-2xl border border-line bg-panel p-4">
+      <h2 className="font-semibold">Import .ics</h2>
+      <p className="mb-3 text-sm text-muted">
+        Export a calendar as .ics from Google, Outlook or Apple Calendar and import it here. Re-importing the same file
+        updates events instead of duplicating them.
+      </p>
+      <form onSubmit={submit} className="space-y-3">
+        <input ref={fileRef} type="file" accept=".ics,text/calendar" onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
+        <div className="grid gap-2 sm:grid-cols-2">
+          <label className="text-xs text-muted">
+            Into
+            <select value={target} onChange={(e) => setTarget(e.target.value)}>
+              <option value="new">A new calendar</option>
+              {calendars.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+            </select>
+          </label>
+          {target === "new" && (
+            <label className="text-xs text-muted">
+              Name (optional)
+              <input value={newName} onChange={(e) => setNewName(e.target.value)} placeholder="Uses the file's calendar name" maxLength={200} />
+            </label>
+          )}
+        </div>
+        <button disabled={!file || busy} className="rounded-lg bg-accent px-4 py-2 text-sm font-medium text-white disabled:opacity-50">
+          {busy ? "Importing…" : "Import"}
+        </button>
+        {msg && <p className={`text-sm ${msg.ok ? "text-green-600" : "text-red-600"}`}>{msg.text}</p>}
+      </form>
+    </section>
   );
 }
 

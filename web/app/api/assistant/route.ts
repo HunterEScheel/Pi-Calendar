@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import OpenAI from "openai";
 import { z } from "zod";
-import { getUser } from "@/lib/supabase/server";
+import { getSession } from "@/lib/supabase/server";
 import { runAssistant } from "@/lib/assistant";
 
 export const maxDuration = 120;
@@ -15,8 +15,8 @@ const schema = z.object({
 });
 
 export async function POST(req: NextRequest) {
-  const user = await getUser();
-  if (!user) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
+  const session = await getSession();
+  if (!session) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   const parsed = schema.safeParse(await req.json());
   if (!parsed.success) return NextResponse.json({ error: "invalid input" }, { status: 400 });
   const { timeZone, messages } = parsed.data;
@@ -25,7 +25,7 @@ export async function POST(req: NextRequest) {
   }
 
   try {
-    const result = await runAssistant(user.id, timeZone, messages);
+    const result = await runAssistant(session.db, session.user.id, timeZone, messages);
     return NextResponse.json(result);
   } catch (e) {
     if (e instanceof OpenAI.RateLimitError) {

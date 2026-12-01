@@ -5,8 +5,9 @@ import type {
   ChatCompletionTool,
 } from "openai/resources/chat/completions";
 import { z } from "zod";
-import { supabaseAdmin } from "./supabase/server";
-import { createEvent } from "./google";
+import type { Db } from "./supabase/server";
+import { createEvent } from "./events-server";
+import { describeRRule } from "./recurrence";
 
 // Calendar assistant (OpenAI function calling): answers "am I busy...?" and
 // adds events to a chosen calendar. Every tool is scoped to the signed-in user.
@@ -20,14 +21,15 @@ export interface ChatTurn {
   content: string;
 }
 
-const SYSTEM = `You are the scheduling assistant inside Pi Calendar, a Google Calendar companion app.
+const SYSTEM = `You are the scheduling assistant inside Pi Calendar, a self-hosted calendar app.
 
 You can look up the user's calendars and events, check whether they are busy, create events, and mark events complete.
 
 Guidelines:
 - Resolve relative dates ("tomorrow", "Friday at 3") against the current local time and time zone given below. Pass times to tools as ISO 8601 with the user's UTC offset.
 - To answer "am I busy/free", call check_availability for the exact window. Events that show as "free" don't count as busy. Name the conflicting events.
-- Before creating an event, make sure you know which calendar it goes on. If the user named one, match it to list_calendars (case-insensitive, partial names are fine). If they did not and it is ambiguous, use their primary calendar and say so. Only writable calendars can take new events.
+- Before creating an event, make sure you know which calendar it goes on. If the user named one, match it to list_calendars (case-insensitive, partial names are fine). If they did not and there is more than one calendar, use the first one listed and say so.
+- For repeating events ("every Tuesday", "daily standup"), pass an RFC 5545 RRULE such as FREQ=WEEKLY;BYDAY=TU, with COUNT or UNTIL (UNTIL=YYYYMMDDT235959) if the user gave an end.
 - If no duration is given, use 1 hour for meetings/appointments, 30 minutes for calls.
 - After creating an event, confirm title, calendar, and local date/time in one short sentence. Mention any overlap with existing events.
 - Keep replies short and conversational; this is a chat panel, often on a phone. No markdown headings.`;
@@ -52,20 +54,19 @@ interface ToolDef<S extends z.ZodType> {
 }
 const tool = <S extends z.ZodType>(t: ToolDef<S>) => t;
 
-function makeTools(userId: string, tz: string, onChange: () => void) {
-  const db = supabaseAdmin();
+function makeTools(db: Db, userId: string, tz: string, onChange: () => void) {
 
   const calendarsById = async () => {
     const { data } = await db.from("calendars")
-      .select("id, summary, display_name, access_role, is_primary")
-      .eq("user_id", userId).order("sort_order");
+      .select("id, name")
+      .eq("user_id", userId).order("sort_order").order("name");
     return new Map((data ?? []).map((c) => [c.id, c]));
   };
 
   const eventsBetween = async (start: string, end: string) => {
     const cals = await calendarsById();
     const { data, error } = await db.from("events")
-      .select("id, calendar_id, title, location, all_day, start_at, end_at, start_date, transparency, completed_at")
+      .select("id, calendar_id, series_id, title, location, all_day, start_at, end_at, start_date, transparency, completed_at")
       .eq("user_id", userId)
       .lt("start_at", new Date(end).toISOString())
       .gt("end_at", new Date(start).toISOString())
@@ -77,7 +78,8 @@ function makeTools(userId: string, tz: string, onChange: () => void) {
       return {
         id: e.id,
         title: e.title,
-        calendar: cal ? cal.display_name || cal.summary : "unknown",
+        calendar: cal ? cal.name : "unknown",
+        repeats: Boolean(e.series_id),
         start: fmtLocal(e.start_at, tz, e.all_day, e.start_date),
         end: e.all_day ? undefined : fmtLocal(e.end_at, tz, false),
         all_day: e.all_day,
@@ -93,15 +95,10 @@ function makeTools(userId: string, tz: string, onChange: () => void) {
   return [
     tool({
       name: "list_calendars",
-      description: "List the user's calendars with ids, names, whether they are writable, and which is primary.",
+      description: "List the user's calendars with ids and names.",
       schema: z.object({}),
       run: async () =>
-        [...(await calendarsById()).values()].map((c) => ({
-          id: c.id,
-          name: c.display_name || c.summary,
-          writable: c.access_role === "owner" || c.access_role === "writer",
-          primary: c.is_primary,
-        })),
+        [...(await calendarsById()).values()].map((c) => ({ id: c.id, name: c.name })),
     }),
     tool({
       name: "search_events",
@@ -128,7 +125,7 @@ function makeTools(userId: string, tz: string, onChange: () => void) {
     }),
     tool({
       name: "create_event",
-      description: "Create an event on a specific writable calendar. Use list_calendars first to get the calendar id.",
+      description: "Create an event (optionally repeating) on a specific calendar. Use list_calendars first to get the calendar id.",
       schema: z.object({
         calendar_id: z.string().describe("Calendar id from list_calendars"),
         title: z.string(),
@@ -137,9 +134,14 @@ function makeTools(userId: string, tz: string, onChange: () => void) {
         end: z.string().describe("Timed: ISO 8601 with offset. All-day: YYYY-MM-DD, exclusive (day after the last day)"),
         location: z.string().optional(),
         description: z.string().optional(),
+        recurrence: z.string().optional().describe("RRULE for repeating events, e.g. FREQ=WEEKLY;BYDAY=TU;COUNT=10"),
       }),
       run: async (input) => {
-        const id = await createEvent(userId, input.calendar_id, {
+        const rrule = input.recurrence?.replace(/^RRULE:/i, "");
+        if (rrule) describeRRule(rrule); // throws early on garbage
+        const id = await createEvent(db, userId, {
+          calendarId: input.calendar_id,
+          rrule: rrule || null,
           title: input.title,
           allDay: input.all_day ?? false,
           start: input.start,
@@ -168,9 +170,9 @@ function makeTools(userId: string, tz: string, onChange: () => void) {
   ];
 }
 
-export async function runAssistant(userId: string, timeZone: string, history: ChatTurn[]) {
+export async function runAssistant(db: Db, userId: string, timeZone: string, history: ChatTurn[]) {
   let changed = false;
-  const tools = makeTools(userId, timeZone, () => { changed = true; });
+  const tools = makeTools(db, userId, timeZone, () => { changed = true; });
   const byName = new Map(tools.map((t) => [t.name, t]));
   const openaiTools: ChatCompletionTool[] = tools.map((t) => ({
     type: "function",

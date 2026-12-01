@@ -136,7 +136,7 @@ class Renderer:
         spaced = " ".join(code)
         r = self.blit(self.f.huge, spaced, ACCENT, (self.w // 2, self.h // 2), "center")
         pygame.draw.rect(self.screen, LINE, r.inflate(self.px(40), self.px(20)), width=2, border_radius=self.px(14))
-        where = f"{web_url.rstrip('/')}/settings" if web_url else "the Pi Calendar website → Calendars & devices"
+        where = f"{web_url.rstrip('/')}/settings" if web_url else "the Pi Calendar website → Settings"
         self.blit(self.f.date, f"Open {where}", MUTED, (self.w // 2, self.h - self.px(110)), "center")
         self.blit(self.f.date, "and enter this code under “Pi displays”.", MUTED, (self.w // 2, self.h - self.px(86)), "center")
         self.blit(self.f.small, "Code refreshes automatically when it expires.", MUTED, (self.w // 2, self.h - self.px(50)), "center")

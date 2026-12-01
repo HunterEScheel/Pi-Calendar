@@ -69,7 +69,7 @@ class FeedParsing(unittest.TestCase):
         snap = parse_feed({
             "device": {"name": "Kitchen", "timezone": "America/Chicago", "days": 2,
                        "day_start_hour": 7, "day_end_hour": 22, "channel": "abc"},
-            "calendars": [{"id": "c1", "summary": "Family", "display_name": None, "color": "#123456"}],
+            "calendars": [{"id": "c1", "name": "Family", "color": "#123456"}],
             "events": [
                 {"id": "e1", "calendar_id": "c1", "title": "Dinner", "all_day": False,
                  "start_at": "2026-12-02T00:30:00+00:00", "end_at": "2026-12-02T01:30:00+00:00"},

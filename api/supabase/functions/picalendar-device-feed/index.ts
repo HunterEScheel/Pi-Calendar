@@ -28,10 +28,10 @@ Deno.serve(async (req) => {
   await db.from("devices").update({ last_seen_at: new Date().toISOString() }).eq("id", device.id);
 
   const { data: calendars, error: calErr } = await db.from("calendars")
-    .select("id, summary, display_name, color, sort_order, is_primary")
+    .select("id, name, color, sort_order")
     .eq("user_id", device.user_id)
     .eq("show_on_pi", true)
-    .order("sort_order").order("summary");
+    .order("sort_order").order("name");
   if (calErr) return json({ error: calErr.message }, 500);
 
   const from = new Date(Date.now() - 86400_000);
