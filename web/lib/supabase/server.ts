@@ -1,15 +1,20 @@
 import "server-only";
 import { createServerClient } from "@supabase/ssr";
-import { createClient } from "@supabase/supabase-js";
+import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { cookies } from "next/headers";
+import { isAllowed } from "../auth";
 
-/** Per-request client acting as the signed-in user (RLS applies). */
-export async function supabaseServer() {
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export type Db = SupabaseClient<any, any, any>;
+
+/** Per-request client acting as the signed-in user (RLS applies), bound to the picalendar schema. */
+export async function supabaseServer(): Promise<Db> {
   const cookieStore = await cookies();
   return createServerClient(
     process.env.NEXT_PUBLIC_SUPABASE_URL!,
     process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY!,
     {
+      db: { schema: "picalendar" },
       cookies: {
         getAll: () => cookieStore.getAll(),
         setAll: (toSet) => {
@@ -24,16 +29,18 @@ export async function supabaseServer() {
   );
 }
 
-/** Returns the verified user or null. */
-export async function getUser() {
-  const supabase = await supabaseServer();
-  const { data } = await supabase.auth.getUser();
-  return data.user;
+/** The verified, allowed user plus a user-scoped client, or null. */
+export async function getSession() {
+  const db = await supabaseServer();
+  const { data } = await db.auth.getUser();
+  if (!data.user || !isAllowed(data.user)) return null;
+  return { user: data.user, db };
 }
 
-/** Service-role client. Bypasses RLS: only use after checking the user yourself. */
-export function supabaseAdmin() {
+/** Service-role client (bypasses RLS). Only for device pairing and the cron job. */
+export function supabaseAdmin(): Db {
   return createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.SUPABASE_SECRET_KEY!, {
     auth: { persistSession: false, autoRefreshToken: false },
+    db: { schema: "picalendar" },
   });
 }

@@ -1,26 +1,12 @@
-# Supabase CLI config (run `supabase link --project-ref <ref>` from /api).
+# Supabase CLI config, used only to deploy this app's edge functions into your
+# shared project:  supabase link --project-ref <ref>  &&  supabase functions deploy ...
+# The database is set up with ../schema.sql (not migrations), so other apps'
+# migration history is never touched.
 project_id = "pi-calendar"
 
-[api]
-schemas = ["public"]
-
-[auth]
-site_url = "http://localhost:3000"
-additional_redirect_urls = ["http://localhost:3000/auth/callback"]
-
-[auth.external.google]
-enabled = true
-client_id = "env(GOOGLE_CLIENT_ID)"
-secret = "env(GOOGLE_CLIENT_SECRET)"
-skip_nonce_check = false
-
-# Called by pg_cron with a shared secret, not a user JWT.
-[functions.sync-calendars]
+# Pi devices call these with a per-device secret, not a user JWT.
+[functions.picalendar-device-pair]
 verify_jwt = false
 
-# Called by Pi devices, authenticated with a per-device secret.
-[functions.device-pair]
-verify_jwt = false
-
-[functions.device-feed]
+[functions.picalendar-device-feed]
 verify_jwt = false

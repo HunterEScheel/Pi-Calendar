@@ -4,7 +4,7 @@ import SWRegister from "@/components/SWRegister";
 
 export const metadata: Metadata = {
   title: "Pi Calendar",
-  description: "Google Calendar, plus completion tracking, an AI scheduler, and a Raspberry Pi wall display.",
+  description: "Self-hosted calendar with completion tracking, .ics import, an AI scheduler, and a Raspberry Pi wall display.",
   applicationName: "Pi Calendar",
   appleWebApp: { capable: true, title: "Pi Calendar", statusBarStyle: "default" },
   icons: { icon: "/icons/icon-192.png", apple: "/icons/apple-touch-icon.png" },

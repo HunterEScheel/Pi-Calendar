@@ -39,8 +39,8 @@ class BroadcastListener:
             ws.send(json.dumps({"topic": topic, "event": event, "payload": payload, "ref": self._next_ref()}))
 
     def subscribe(self, channel: str) -> None:
-        """(Re)join 'device-<channel>'. Safe to call repeatedly."""
-        topic = f"realtime:device-{channel}"
+        """(Re)join "picalendar-device-<channel>". Safe to call repeatedly."""
+        topic = f"realtime:picalendar-device-{channel}"
         with self._lock:
             if topic == self.topic:
                 return

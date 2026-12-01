@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
-import { getUser, supabaseAdmin } from "@/lib/supabase/server";
+import { getSession, supabaseAdmin } from "@/lib/supabase/server";
 
 const schema = z.object({
   code: z.string().trim().toUpperCase().regex(/^[A-Z0-9]{6}$/),
@@ -10,8 +10,9 @@ const schema = z.object({
 
 // Binds a Pi showing a pairing code to the signed-in user.
 export async function POST(req: NextRequest) {
-  const user = await getUser();
-  if (!user) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
+  const session = await getSession();
+  if (!session) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
+  const { user } = session;
   const parsed = schema.safeParse(await req.json());
   if (!parsed.success) return NextResponse.json({ error: "Enter the 6-character code shown on the Pi." }, { status: 400 });
   const { code, name, timezone } = parsed.data;

@@ -1,80 +1,72 @@
 # Pi Calendar
 
-Three parts:
+A self-contained calendar. There's no Google or other external calendar; you bring events in from `.ics` files. Three parts:
 
 | Part | Folder | Runs on | What it does |
 |---|---|---|---|
-| **API** | `api/` | Supabase (Postgres, Edge Functions, Realtime, pg_cron) | Polls Google Calendar every 10 minutes, mirrors calendars and events into Postgres, and pushes changes over websockets |
-| **Website + PWA** | `web/` | Vercel (Next.js 16) | Google-Calendar-style app: 1 day, 3 days, 1 week, and 1 month views with prev/next, Today, jump-to-date, swipe and keyboard navigation; create/edit/delete events; **mark events complete**; private notes; an **AI assistant** (OpenAI) that checks whether you're busy and adds events to a calendar you pick; choose which calendars show on the web and on the Pi; pair Pi displays |
-| **Pi OS** | `pi/` | Raspberry Pi Zero W (ARMv6, 512 MB) | Read-only 2-day kiosk display (today + tomorrow). Events are grouped by calendar (one lane per calendar inside each day, overlapping events side by side), with all-day events, a now line, "Now / Next", and extra info: location, video-call marker, completion ✓, notes |
+| **API** | `api/` | Your shared Supabase project (own `picalendar` schema) | Stores calendars and events in UTC, enforces per-user access with RLS, pushes changes over websockets, serves the Pi feed |
+| **Website + PWA** | `web/` | Vercel (Next.js 16) | Discord sign-in. 1 day / 3 days / 1 week / 1 month views with prev/next, Today, jump-to-date, swipe and keyboard navigation. Create, edit and delete events, including **repeating events** (edit or delete one occurrence or the whole series). **Mark complete**, notes, **.ics import**, an **AI assistant** (OpenAI) that checks whether you're busy and adds events to a calendar you name. Manage calendars (name, color, order, show on web / Pi) and pair Pi displays |
+| **Pi OS** | `pi/` | Raspberry Pi Zero W | Read-only 2-day kiosk display (today + tomorrow). Events are grouped by calendar (one lane per calendar inside each day, overlapping events side by side), with all-day events, a now line, "Now / Next", and extra info: location, link marker, completion ✓, notes |
 
 ```
-Google Calendar ──(poll every 10 min, syncToken)──► sync-calendars edge fn ──► Postgres (UTC)
-                                                                                   │
-                  ┌──────────── postgres_changes (RLS) ◄──────────────────────────┤
-  Web / PWA ◄─────┘                                                                │ triggers
-  Web writes ──► Google API ──► upsert row ───────────────────────────────────────┤
-                                                                                   ▼
-  Pi Zero W ◄── broadcast "changed" ping (websocket) ── realtime.send()  ──► refetch device-feed (HTTPS)
+ Web / PWA ──► Next.js API routes ──► Postgres (picalendar schema, UTC)
+     ▲                                     │ triggers
+     └──── postgres_changes (RLS) ◄────────┤
+                                           ▼
+ Pi Zero W ◄── broadcast "changed" ping ── realtime.send() ; Pi then refetches picalendar-device-feed
 ```
 
-**Time handling:** every instant is stored as `timestamptz` (UTC). Browsers convert to the viewer's local zone. The Pi converts to the zone set for that device on the website (it defaults to the browser zone used for pairing). All-day events aren't instants, so they also carry `start_date`/`end_date` (end exclusive) and are never shifted by a timezone.
+**Time:** instants are `timestamptz` (UTC). Browsers show local time. Each Pi uses the zone set for it on the website. All-day events are stored as dates and never shift. Repeating events expand in the wall-clock time of their zone, so "9am every Monday" stays at 9am across DST changes.
 
-**No change, no traffic:** sync compares Google etags and writes only rows that changed. Sync bookkeeping (sync tokens, timestamps) never pings devices, so the Pi's socket stays quiet until something actually changes.
+**Repeating events** are stored as a series (RRULE) and expanded into individual rows from 2 years back to 2 years ahead. A daily Vercel Cron keeps that window rolling forward. Editing "this event" detaches one occurrence. Editing "all events" regenerates the series and keeps completion marks and notes on occurrences that keep the same time.
+
+**.ics import** handles Google, Outlook and Apple exports: IANA, VTIMEZONE and Windows zone ids, floating times, all-day events, RRULE, EXDATE, edited occurrences (RECURRENCE-ID) and cancelled occurrences. Importing the same file again updates events by UID instead of duplicating them.
 
 ---
 
 ## Setup
 
-### 1. Google Cloud
-1. Create a project, enable the **Google Calendar API**.
-2. OAuth consent screen: add the scope `https://www.googleapis.com/auth/calendar`.
-3. Create an **OAuth client (Web)**. Authorized redirect URI: `https://<project-ref>.supabase.co/auth/v1/callback`.
+### 1. Supabase (your existing shared project)
+Nothing here touches other apps. All tables, functions and triggers live in the `picalendar` schema, and edge functions are prefixed `picalendar-`.
 
-### 2. Supabase (`api/`)
-```bash
-cd api
-```
-```bash
-supabase link --project-ref <project-ref>
-```
-```bash
-supabase db push
-```
-```bash
-supabase secrets set GOOGLE_CLIENT_ID=... GOOGLE_CLIENT_SECRET=... SYNC_SECRET=<long random string>
-```
-```bash
-supabase functions deploy sync-calendars device-pair device-feed
-```
+1. **Database:** open the SQL editor, paste all of [`api/schema.sql`](api/schema.sql), and run it. It's safe to run again.
+   (Don't use `supabase db push`. That would mix this app into your other apps' migration history.)
+2. **Expose the schema:** Project Settings → **Data API** → **Exposed schemas** → add `picalendar` → Save.
+3. **Discord login:**
+   - In the [Discord Developer Portal](https://discord.com/developers/applications), click **New Application** → **OAuth2**. Copy the **Client ID**, reset and copy the **Client Secret**, and add the redirect `https://<project-ref>.supabase.co/auth/v1/callback`.
+   - In Supabase → **Authentication → Sign In / Providers → Discord**, turn it on and paste the ID and secret.
+   - In **Authentication → URL Configuration**, add `https://<your-app>.vercel.app/auth/callback` and `http://localhost:3000/auth/callback` to **Redirect URLs**. Leave your Site URL as it is if other apps use it.
+4. **Realtime:** make sure public channels are allowed (Realtime → Settings). Pi devices listen on an unguessable topic that only carries "changed" pings.
+5. **Edge functions** (for the Pi):
+   ```bash
+   cd api
+   ```
+   ```bash
+   supabase link --project-ref <project-ref>
+   ```
+   ```bash
+   supabase functions deploy picalendar-device-pair picalendar-device-feed
+   ```
+   In the dashboard, confirm **Verify JWT** is off for both. `config.toml` sets this.
 
-Then in the dashboard:
-- **Auth → Providers → Google**: enable it with the same client ID and secret.
-- **Auth → URL configuration**: set Site URL to your Vercel URL and add `https://<your-app>.vercel.app/auth/callback` (plus `http://localhost:3000/auth/callback` for dev) to the redirect URLs.
-- **SQL editor**: store the two secrets the 10-minute cron job uses:
-  ```sql
-  select vault.create_secret('https://<project-ref>.supabase.co', 'project_url');
-  select vault.create_secret('<same SYNC_SECRET>', 'sync_secret');
-  ```
-- **Realtime settings**: leave "allow public channels" on (the Pi listens on an unguessable public topic that only carries "changed" pings, never data).
-
-### 3. Website (`web/`) on Vercel
-Import the repo in Vercel with **root directory `web`** and set the variables from `web/.env.example`:
+### 2. Website (`web/`) on Vercel
+Import the repo with **root directory `web`** and set the variables from [`web/.env.example`](web/.env.example):
 
 | Variable | Notes |
 |---|---|
 | `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | public |
-| `SUPABASE_SECRET_KEY` | server only (service role) |
-| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | used to refresh Google tokens for writes |
-| `SYNC_SECRET` | same value as the edge function secret |
-| `OPENAI_API_KEY` | AI assistant |
-| `OPENAI_MODEL` | optional, defaults to `gpt-5` |
+| `SUPABASE_SECRET_KEY` | server only. Used for Pi pairing and the daily cron |
+| `ALLOWED_DISCORD_IDS` | optional, comma-separated. Because the Supabase project is shared, this keeps other apps' users out. Find your id under Discord → Settings → Advanced → Developer Mode, then right-click yourself → Copy User ID |
+| `CRON_SECRET` | any long random string. Vercel Cron sends it to `/api/cron/extend-series` (schedule in `vercel.json`) |
+| `OPENAI_API_KEY`, `OPENAI_MODEL` | AI assistant. The model defaults to `gpt-5` |
 
-Local dev: copy `.env.example` to `.env.local`, then `npm install` and `npm run dev`. Tests: `npm test`.
+On your first sign-in a "Personal" calendar is created. Import more under **Settings → Import .ics**.
 
-**PWA:** open the site on a phone and use "Add to Home Screen" (iOS Safari) or "Install app" (Android Chrome).
+Local dev: copy `.env.example` to `.env.local`, run `npm install`, then `npm run dev`. Tests: `npm test`.
 
-### 4. Pi Zero W (`pi/`)
+**PWA:** on a phone, open the site and use "Add to Home Screen" (iOS Safari) or "Install app" (Android Chrome).
+
+### 3. Pi Zero W (`pi/`)
 1. Flash **Raspberry Pi OS Lite (32-bit, Bookworm)** with Raspberry Pi Imager. Set Wi-Fi, a user, and SSH there.
 2. On the Pi:
    ```bash
@@ -86,24 +78,22 @@ Local dev: copy `.env.example` to `.env.local`, then `npm install` and `npm run 
    ```bash
    sudo nano /etc/picalendar.env
    ```
-   Set `PICAL_SUPABASE_URL`, `PICAL_SUPABASE_KEY` (publishable key), and `PICAL_WEB_URL`, then `sudo systemctl restart picalendar`.
-3. The screen shows a 6-character code. On the website, open **Calendars & devices → Pi displays** and enter it.
-4. Optional, after pairing: make the SD card read-only so power cuts can't corrupt it: `sudo ./pi/setup/install.sh --read-only` and reboot.
+   Set `PICAL_SUPABASE_URL`, `PICAL_SUPABASE_KEY` (the publishable key), and `PICAL_WEB_URL`, then run `sudo systemctl restart picalendar`.
+3. The screen shows a 6-character code. On the website, go to **Settings → Pi displays** and enter it.
+4. Optional, after pairing: make the SD card read-only with `sudo ./pi/setup/install.sh --read-only`, then reboot.
 
-The installer uses apt packages only (`python3-pygame`, `python3-requests`, `python3-websocket`), so nothing compiles on the Zero W. It disables Bluetooth and other unused services, hides boot text, and runs the app as a hardened systemd service drawing straight to the display via SDL KMS/DRM (no X server or browser).
+The installer uses apt packages only, so nothing compiles on the Zero W. It disables unused services and runs the app as a hardened systemd service that draws straight to the display (SDL KMS/DRM, no X server or browser).
 
-Preview the display without a Pi:
+Preview without a Pi:
 ```bash
 cd pi && pip install -r requirements.txt && SDL_VIDEODRIVER=dummy python3 tools/render_preview.py preview.png 800x480 lanes
 ```
-Run tests: `cd pi && python3 -m unittest discover -s tests -t .`
-
-Set `PICAL_GROUP_MODE=merged` for Google-style layout (overlaps side by side, no per-calendar lanes).
+Tests: `cd pi && python3 -m unittest discover -s tests -t .`
 
 ---
 
 ## Security model
-- Google refresh tokens live in `google_accounts`, which has RLS with no policies, so only server code can read it.
-- Clients can update only preference columns (column-level grants): calendar visibility, names, order; event `completed_at` and `notes`; device settings.
-- Pi devices make their own random secret and send only its SHA-256 hash when pairing. The website binds the pairing code to your account. After that the Pi authenticates with the secret, and its feed is read-only.
-- The cron job calls `sync-calendars` with a shared secret kept in Vault.
+- RLS on every table: users only see and change their own rows. Inserts into a calendar you don't own are rejected.
+- Website access requires a Discord identity, optionally limited to `ALLOWED_DISCORD_IDS`.
+- Pi devices generate their own secret and send only its SHA-256 hash when pairing. Clients can never read `secret_hash`, and the Pi feed is read-only.
+- The service-role key is used only server-side for pairing and the cron job.

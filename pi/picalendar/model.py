@@ -64,7 +64,7 @@ def parse_feed(feed: dict) -> Snapshot:
         channel=d.get("channel", ""),
     )
     cals = [
-        Calendar(id=c["id"], name=c.get("display_name") or c["summary"], color=c.get("color") or "#4285f4", order=i)
+        Calendar(id=c["id"], name=c.get("name") or "Calendar", color=c.get("color") or "#4285f4", order=i)
         for i, c in enumerate(feed.get("calendars", []))
     ]
     cal_by_id = {c.id: c for c in cals}

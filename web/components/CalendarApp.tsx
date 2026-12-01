@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { supabaseBrowser } from "@/lib/supabase/client";
-import { EVENT_COLUMNS, calendarName, type CalEvent, type Calendar } from "@/lib/types";
+import { CALENDAR_COLUMNS, EVENT_COLUMNS, type CalEvent, type Calendar } from "@/lib/types";
 import { VIEWS, addDays, fmtRangeTitle, parseDate, startOfDay, stepAnchor, toDateString, viewRange, type View } from "@/lib/time";
 import TimeGrid from "./TimeGrid";
 import MonthGrid from "./MonthGrid";
@@ -10,16 +10,14 @@ import EventModal, { type Draft } from "./EventModal";
 import Assistant from "./Assistant";
 import BusyStatus from "./BusyStatus";
 
-const CAL_COLUMNS =
-  "id, google_calendar_id, summary, display_name, description, color, time_zone, access_role, is_primary, show_on_web, show_on_pi, sync_enabled, sort_order, last_synced_at";
 
 export default function CalendarApp({
   userId,
-  email,
+  userName,
   initialCalendars,
 }: {
   userId: string;
-  email: string;
+  userName: string;
   initialCalendars: Calendar[];
 }) {
   const supabase = supabaseBrowser();
@@ -31,7 +29,6 @@ export default function CalendarApp({
   const [draft, setDraft] = useState<Draft | null>(null);
   const [sidebar, setSidebar] = useState(false);
   const [assistant, setAssistant] = useState(false);
-  const [syncing, setSyncing] = useState(false);
 
   const datePicker = useRef<HTMLInputElement>(null);
   const touch = useRef<{ x: number; y: number } | null>(null);
@@ -72,7 +69,7 @@ export default function CalendarApp({
   const visibleEvents = useMemo(() => events.filter((e) => visibleIds.has(e.calendar_id)), [events, visibleIds]);
 
   const loadCalendars = useCallback(async () => {
-    const { data } = await supabase.from("calendars").select(CAL_COLUMNS).order("sort_order").order("summary");
+    const { data } = await supabase.from("calendars").select(CALENDAR_COLUMNS).order("sort_order").order("name");
     if (data) setCalendars(data as Calendar[]);
   }, [supabase]);
 
@@ -100,8 +97,8 @@ export default function CalendarApp({
     };
     const ch = supabase
       .channel(`user-${userId}`)
-      .on("postgres_changes", { event: "*", schema: "public", table: "events", filter: `user_id=eq.${userId}` }, bump)
-      .on("postgres_changes", { event: "*", schema: "public", table: "calendars", filter: `user_id=eq.${userId}` }, () => {
+      .on("postgres_changes", { event: "*", schema: "picalendar", table: "events", filter: `user_id=eq.${userId}` }, bump)
+      .on("postgres_changes", { event: "*", schema: "picalendar", table: "calendars", filter: `user_id=eq.${userId}` }, () => {
         loadCalendars();
         bump();
       })
@@ -127,19 +124,8 @@ export default function CalendarApp({
     await supabase.from("events").update({ completed_at }).eq("id", e.id);
   };
 
-  const syncNow = async () => {
-    setSyncing(true);
-    try {
-      await fetch("/api/sync", { method: "POST" });
-      await Promise.all([loadCalendars(), loadEvents()]);
-    } finally {
-      setSyncing(false);
-    }
-  };
-
   const newEventAt = (start: Date, allDay = false) => {
-    const writable = calendars.filter((c) => c.access_role === "owner" || c.access_role === "writer");
-    const cal = writable.find((c) => c.is_primary) ?? writable[0];
+    const cal = calendars.find((c) => c.show_on_web) ?? calendars[0];
     if (!cal) return;
     setDraft({
       calendarId: cal.id,
@@ -149,6 +135,7 @@ export default function CalendarApp({
       end: allDay ? addDays(start, 1) : new Date(start.getTime() + 3600_000),
       location: "",
       description: "",
+      rrule: null,
     });
   };
 
@@ -254,7 +241,7 @@ export default function CalendarApp({
           <BusyStatus visibleIds={visibleIds} version={events} />
           <div>
             <h2 className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted">My calendars</h2>
-            {calendars.length === 0 && <p className="text-sm text-muted">Syncing your calendars…</p>}
+            {calendars.length === 0 && <p className="text-sm text-muted">No calendars yet.</p>}
             <ul className="space-y-1">
               {calendars.map((c) => (
                 <li key={c.id}>
@@ -267,21 +254,18 @@ export default function CalendarApp({
                       onChange={() => toggleWeb(c)}
                     />
                     <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: c.color }} />
-                    <span className="truncate">{calendarName(c)}</span>
+                    <span className="truncate">{c.name}</span>
                   </label>
                 </li>
               ))}
             </ul>
           </div>
           <div className="mt-auto space-y-2 text-sm">
-            <button className="w-full rounded-lg border border-line px-3 py-1.5 hover:bg-line disabled:opacity-50" onClick={syncNow} disabled={syncing}>
-              {syncing ? "Syncing…" : "↻ Sync now"}
-            </button>
             <Link href="/settings" className="block w-full rounded-lg border border-line px-3 py-1.5 text-center hover:bg-line">
-              ⚙ Calendars &amp; devices
+              ⚙ Calendars, import &amp; devices
             </Link>
             <form action="/auth/signout" method="post">
-              <button className="w-full truncate px-3 py-1 text-xs text-muted hover:underline">Sign out {email}</button>
+              <button className="w-full truncate px-3 py-1 text-xs text-muted hover:underline">Sign out {userName}</button>
             </form>
           </div>
         </aside>

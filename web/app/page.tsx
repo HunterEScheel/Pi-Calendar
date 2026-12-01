@@ -1,14 +1,20 @@
 import { redirect } from "next/navigation";
-import { getUser, supabaseServer } from "@/lib/supabase/server";
+import { getSession } from "@/lib/supabase/server";
+import { displayName } from "@/lib/auth";
 import CalendarApp from "@/components/CalendarApp";
-import type { Calendar } from "@/lib/types";
+import { CALENDAR_COLUMNS, PALETTE, type Calendar } from "@/lib/types";
 
 export default async function Home() {
-  const user = await getUser();
-  if (!user) redirect("/login");
-  const supabase = await supabaseServer();
-  const { data: calendars } = await supabase.from("calendars")
-    .select("id, google_calendar_id, summary, display_name, description, color, time_zone, access_role, is_primary, show_on_web, show_on_pi, sync_enabled, sort_order, last_synced_at")
-    .order("sort_order").order("summary");
-  return <CalendarApp userId={user.id} email={user.email ?? ""} initialCalendars={(calendars ?? []) as Calendar[]} />;
+  const session = await getSession();
+  if (!session) redirect("/login");
+  const { db, user } = session;
+  let { data: calendars } = await db.from("calendars").select(CALENDAR_COLUMNS).order("sort_order").order("name");
+  if (!calendars?.length) {
+    // First visit: give the user a calendar to start with.
+    const { data } = await db.from("calendars")
+      .insert({ user_id: user.id, name: "Personal", color: PALETTE[0] })
+      .select(CALENDAR_COLUMNS);
+    calendars = data;
+  }
+  return <CalendarApp userId={user.id} userName={displayName(user)} initialCalendars={(calendars ?? []) as Calendar[]} />;
 }

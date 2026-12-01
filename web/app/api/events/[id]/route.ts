@@ -1,27 +1,32 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { getUser } from "@/lib/supabase/server";
-import { deleteEvent, updateEvent } from "@/lib/google";
-import { errorResponse, eventInputSchema } from "@/lib/api";
+import { getSession } from "@/lib/supabase/server";
+import { deleteEvent, updateEvent } from "@/lib/events-server";
+import { errorResponse, eventInputSchema, scopeSchema, unauthorized } from "@/lib/api";
 
+export const maxDuration = 30;
+
+// ?scope=this (default) edits one occurrence; ?scope=all edits the whole series.
 export async function PATCH(req: NextRequest, ctx: RouteContext<"/api/events/[id]">) {
-  const user = await getUser();
-  if (!user) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
+  const session = await getSession();
+  if (!session) return unauthorized();
   try {
     const { id } = await ctx.params;
-    const input = eventInputSchema.partial().parse(await req.json());
-    const newId = await updateEvent(user.id, id, input);
+    const scope = scopeSchema.parse(req.nextUrl.searchParams.get("scope") ?? undefined);
+    const input = eventInputSchema.parse(await req.json());
+    const newId = await updateEvent(session.db, id, input, scope);
     return NextResponse.json({ id: newId });
   } catch (e) {
     return errorResponse(e);
   }
 }
 
-export async function DELETE(_req: NextRequest, ctx: RouteContext<"/api/events/[id]">) {
-  const user = await getUser();
-  if (!user) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
+export async function DELETE(req: NextRequest, ctx: RouteContext<"/api/events/[id]">) {
+  const session = await getSession();
+  if (!session) return unauthorized();
   try {
     const { id } = await ctx.params;
-    await deleteEvent(user.id, id);
+    const scope = scopeSchema.parse(req.nextUrl.searchParams.get("scope") ?? undefined);
+    await deleteEvent(session.db, id, scope);
     return NextResponse.json({ ok: true });
   } catch (e) {
     return errorResponse(e);
