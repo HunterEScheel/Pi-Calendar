@@ -16,7 +16,7 @@ const schema = z.object({
 
 export async function POST(req: NextRequest) {
   const session = await getSession();
-  if (!session) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
+  if (!session?.canRead) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   const parsed = schema.safeParse(await req.json());
   if (!parsed.success) return NextResponse.json({ error: "invalid input" }, { status: 400 });
   const { timeZone, messages } = parsed.data;
@@ -25,7 +25,7 @@ export async function POST(req: NextRequest) {
   }
 
   try {
-    const result = await runAssistant(session.db, session.user.id, timeZone, messages);
+    const result = await runAssistant(session.db, session.user.id, session.canWrite, timeZone, messages);
     return NextResponse.json(result);
   } catch (e) {
     if (e instanceof OpenAI.RateLimitError) {

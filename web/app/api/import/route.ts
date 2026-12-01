@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { getSession } from "@/lib/supabase/server";
 import { importIcs } from "@/lib/import-ics";
-import { errorResponse, unauthorized } from "@/lib/api";
+import { errorResponse, unauthorized, forbidden } from "@/lib/api";
 
 export const maxDuration = 60;
 const MAX_BYTES = 4 * 1024 * 1024; // Vercel's request body limit is 4.5 MB
@@ -10,6 +10,7 @@ const MAX_BYTES = 4 * 1024 * 1024; // Vercel's request body limit is 4.5 MB
 export async function POST(req: NextRequest) {
   const session = await getSession();
   if (!session) return unauthorized();
+  if (!session.canWrite) return forbidden();
   try {
     const form = await req.formData();
     const file = form.get("file");

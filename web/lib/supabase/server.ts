@@ -2,7 +2,7 @@ import "server-only";
 import { createServerClient } from "@supabase/ssr";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { cookies } from "next/headers";
-import { isAllowed } from "../auth";
+import { canRead, canWrite, hasDiscord, type Profile } from "../auth";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export type Db = SupabaseClient<any, any, any>;
@@ -29,13 +29,21 @@ export async function supabaseServer(): Promise<Db> {
   );
 }
 
-/** The verified, allowed user plus a user-scoped client, or null. */
+/**
+ * The signed-in Discord user, a user-scoped client, and their picalendar.users
+ * row (null profile = never signed in to this app before), or null if signed out.
+ */
 export async function getSession() {
   const db = await supabaseServer();
   const { data } = await db.auth.getUser();
-  if (!data.user || !isAllowed(data.user)) return null;
-  return { user: data.user, db };
+  if (!data.user || !hasDiscord(data.user)) return null;
+  const { data: profile } = await db.from("users")
+    .select("id, email, name, is_approved, is_admin").eq("id", data.user.id).maybeSingle();
+  const p = (profile ?? null) as Profile | null;
+  return { user: data.user, db, profile: p, canRead: canRead(p), canWrite: canWrite(p) };
 }
+
+export type Session = NonNullable<Awaited<ReturnType<typeof getSession>>>;
 
 /** Service-role client (bypasses RLS). Only for device pairing and the cron job. */
 export function supabaseAdmin(): Db {

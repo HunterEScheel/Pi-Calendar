@@ -4,13 +4,16 @@ import Link from "next/link";
 import { supabaseBrowser } from "@/lib/supabase/client";
 import { CALENDAR_COLUMNS, PALETTE, type Calendar, type Device } from "@/lib/types";
 import { localTimeZone } from "@/lib/time";
+import type { Profile } from "@/lib/auth";
 
 export default function SettingsClient({
   userId,
+  initialPeople,
   initialCalendars,
   initialDevices,
 }: {
   userId: string;
+  initialPeople: Profile[];
   initialCalendars: Calendar[];
   initialDevices: Device[];
 }) {
@@ -71,7 +74,7 @@ export default function SettingsClient({
   const refreshDevices = async () => {
     const { data } = await supabase.from("devices")
       .select("id, name, timezone, days, day_start_hour, day_end_hour, last_seen_at, created_at")
-      .eq("user_id", userId).order("created_at");
+      .order("created_at");
     if (data) setDevices(data as Device[]);
   };
 
@@ -149,6 +152,8 @@ export default function SettingsClient({
         </form>
       </section>
 
+      <PeopleSection initial={initialPeople} me={userId} />
+
       <ImportSection calendars={calendars} onImported={reloadCalendars} />
 
       <section className="rounded-2xl border border-line bg-panel p-4">
@@ -202,6 +207,59 @@ export default function SettingsClient({
         </div>
       </section>
     </div>
+  );
+}
+
+function PeopleSection({ initial, me }: { initial: Profile[]; me: string }) {
+  const supabase = supabaseBrowser();
+  const [people, setPeople] = useState(initial);
+  const [error, setError] = useState<string | null>(null);
+
+  const update = async (p: Profile, patch: Partial<Pick<Profile, "is_approved" | "is_admin">>) => {
+    // Admin implies approved; un-approving also removes admin.
+    if (patch.is_admin) patch.is_approved = true;
+    if (patch.is_approved === false) patch.is_admin = false;
+    if (p.id === me && patch.is_admin === false && !confirm("Remove your own admin access? You won't be able to change anything afterwards.")) return;
+    setError(null);
+    const { error } = await supabase.from("users").update(patch).eq("id", p.id);
+    if (error) return setError(error.message.includes("At least one admin") ? "There must always be at least one admin." : error.message);
+    setPeople((ps) => ps.map((x) => (x.id === p.id ? { ...x, ...patch } : x)));
+    if (p.id === me && patch.is_admin === false) window.location.href = "/";
+  };
+
+  const remove = async (p: Profile) => {
+    if (!confirm(`Remove ${p.name ?? p.email}? They can sign in again later but will need approval.`)) return;
+    const { error } = await supabase.from("users").delete().eq("id", p.id);
+    if (error) return setError(error.message.includes("At least one admin") ? "There must always be at least one admin." : error.message);
+    setPeople((ps) => ps.filter((x) => x.id !== p.id));
+  };
+
+  const pending = people.filter((p) => !p.is_approved && !p.is_admin);
+  return (
+    <section className="rounded-2xl border border-line bg-panel p-4">
+      <h2 className="font-semibold">People</h2>
+      <p className="mb-3 text-sm text-muted">
+        Anyone who signs in with Discord shows up here. <b>Approved</b> people can view the calendar; <b>admins</b> can change it.
+        {pending.length > 0 && <span className="ml-1 font-medium text-accent">{pending.length} waiting for approval.</span>}
+      </p>
+      {error && <p className="mb-2 rounded-lg bg-red-500/10 p-2 text-sm text-red-600">{error}</p>}
+      <div className="divide-y divide-line">
+        {people.map((p) => (
+          <div key={p.id} className="flex flex-wrap items-center gap-3 py-2.5">
+            <div className="min-w-0 flex-1">
+              <div className="truncate text-sm font-medium">
+                {p.name ?? "(no name)"} {p.id === me && <span className="text-xs text-muted">(you)</span>}
+              </div>
+              <div className="truncate text-xs text-muted">{p.email ?? "no email"}</div>
+            </div>
+            {!p.is_approved && !p.is_admin && <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-xs text-amber-600">pending</span>}
+            <Toggle label="Approved" on={p.is_approved || p.is_admin} onChange={(v) => update(p, { is_approved: v })} />
+            <Toggle label="Admin" on={p.is_admin} onChange={(v) => update(p, { is_admin: v })} />
+            {p.id !== me && <button onClick={() => remove(p)} className="text-xs text-red-600 hover:underline">Remove</button>}
+          </div>
+        ))}
+      </div>
+    </section>
   );
 }
 

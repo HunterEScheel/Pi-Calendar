@@ -12,6 +12,7 @@ const schema = z.object({
 export async function POST(req: NextRequest) {
   const session = await getSession();
   if (!session) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
+  if (!session.canWrite) return NextResponse.json({ error: "Only admins can pair displays" }, { status: 403 });
   const { user } = session;
   const parsed = schema.safeParse(await req.json());
   if (!parsed.success) return NextResponse.json({ error: "Enter the 6-character code shown on the Pi." }, { status: 400 });

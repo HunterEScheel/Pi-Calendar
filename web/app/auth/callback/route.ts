@@ -1,8 +1,9 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { supabaseServer } from "@/lib/supabase/server";
-import { isAllowed } from "@/lib/auth";
+import { supabaseAdmin, supabaseServer } from "@/lib/supabase/server";
+import { displayName, hasDiscord } from "@/lib/auth";
 
-// Discord OAuth return (via Supabase Auth).
+// Discord OAuth return (via Supabase Auth). Records the person in
+// picalendar.users (new rows start unapproved) and sends them on.
 export async function GET(request: NextRequest) {
   const { searchParams, origin } = request.nextUrl;
   const code = searchParams.get("code");
@@ -14,9 +15,16 @@ export async function GET(request: NextRequest) {
   if (error || !data.user) {
     return NextResponse.redirect(`${origin}/login?error=${encodeURIComponent(error?.message ?? "auth")}`);
   }
-  if (!isAllowed(data.user)) {
+  if (!hasDiscord(data.user)) {
     await supabase.auth.signOut();
-    return NextResponse.redirect(`${origin}/login?error=not_allowed`);
+    return NextResponse.redirect(`${origin}/login?error=discord_required`);
   }
+
+  // Insert or refresh email/name; approval flags are never touched here.
+  const { error: upErr } = await supabaseAdmin().from("users").upsert(
+    { id: data.user.id, email: data.user.email ?? null, name: displayName(data.user) },
+    { onConflict: "id" },
+  );
+  if (upErr) console.error("users upsert failed", upErr);
   return NextResponse.redirect(`${origin}/`);
 }

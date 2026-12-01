@@ -1,4 +1,5 @@
-// Read-only feed for a paired Pi. Auth: header `x-device-secret: <raw secret>`.
+// Read-only feed for a paired Pi (the calendar is shared, so it shows every
+// calendar marked "show on Pi"). Auth: header `x-device-secret: <raw secret>`.
 // Returns device settings, the calendars marked "show on Pi", and events (UTC)
 // covering yesterday .. today + days + 1, so the device can cut its local-time
 // window itself whatever its timezone.
@@ -29,7 +30,6 @@ Deno.serve(async (req) => {
 
   const { data: calendars, error: calErr } = await db.from("calendars")
     .select("id, name, color, sort_order")
-    .eq("user_id", device.user_id)
     .eq("show_on_pi", true)
     .order("sort_order").order("name");
   if (calErr) return json({ error: calErr.message }, 500);
@@ -42,7 +42,6 @@ Deno.serve(async (req) => {
   if (calIds.length) {
     const { data, error } = await db.from("events")
       .select("id, calendar_id, title, location, description, all_day, start_at, end_at, start_date, end_date, color, completed_at, notes, conference_url, transparency")
-      .eq("user_id", device.user_id)
       .in("calendar_id", calIds)
       .lt("start_at", to.toISOString())
       .gt("end_at", from.toISOString())

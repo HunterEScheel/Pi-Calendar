@@ -26,6 +26,7 @@ export default function EventModal({
   event,
   draft: initialDraft,
   calendars,
+  isAdmin,
   onClose,
   onSaved,
   onToggleComplete,
@@ -33,6 +34,7 @@ export default function EventModal({
   event: CalEvent | null;
   draft: Draft | null;
   calendars: Calendar[];
+  isAdmin: boolean;
   onClose: () => void;
   onSaved: () => void;
   onToggleComplete: (e: CalEvent) => void;
@@ -152,11 +154,12 @@ export default function EventModal({
 
             <button
               onClick={() => onToggleComplete(event)}
-              className={`w-full rounded-xl px-4 py-2 text-sm font-medium ${event.completed_at ? "bg-green-600 text-white" : "border border-line hover:bg-line"}`}
+              disabled={!isAdmin}
+              className={`w-full rounded-xl px-4 py-2 text-sm font-medium disabled:cursor-default ${event.completed_at ? "bg-green-600 text-white" : "border border-line hover:bg-line disabled:hover:bg-transparent"}`}
             >
               {event.completed_at
                 ? `✓ Completed ${new Date(event.completed_at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}`
-                : "Mark complete"}
+                : isAdmin ? "Mark complete" : "Not completed"}
             </button>
 
             {event.location && <Row icon="📍">{event.location}</Row>}
@@ -170,10 +173,14 @@ export default function EventModal({
                 <div className="whitespace-pre-wrap break-words text-sm">{stripHtml(event.description)}</div>
               </Row>
             )}
-            <div>
-              <label className="mb-1 block text-xs font-semibold uppercase tracking-wide text-muted">Notes (shown on Pi)</label>
-              <textarea rows={2} value={notes} onChange={(e) => setNotes(e.target.value)} onBlur={saveNotes} placeholder="Add a note…" />
-            </div>
+            {isAdmin ? (
+              <div>
+                <label className="mb-1 block text-xs font-semibold uppercase tracking-wide text-muted">Notes (shown on Pi)</label>
+                <textarea rows={2} value={notes} onChange={(e) => setNotes(e.target.value)} onBlur={saveNotes} placeholder="Add a note…" />
+              </div>
+            ) : (
+              event.notes && <Row icon="✎"><div className="whitespace-pre-wrap text-sm">{event.notes}</div></Row>
+            )}
           </div>
         ) : null}
 
@@ -201,8 +208,12 @@ export default function EventModal({
               </>
             ) : event ? (
               <>
-                <button onClick={startEdit} className="rounded-lg border border-line px-4 py-2 text-sm hover:bg-line">Edit</button>
-                <button disabled={busy} onClick={() => remove()} className="rounded-lg px-4 py-2 text-sm text-red-600 hover:bg-red-500/10">Delete</button>
+                {isAdmin && (
+                  <>
+                    <button onClick={startEdit} className="rounded-lg border border-line px-4 py-2 text-sm hover:bg-line">Edit</button>
+                    <button disabled={busy} onClick={() => remove()} className="rounded-lg px-4 py-2 text-sm text-red-600 hover:bg-red-500/10">Delete</button>
+                  </>
+                )}
                 <button onClick={onClose} className="ml-auto rounded-lg px-4 py-2 text-sm hover:bg-line">Close</button>
               </>
             ) : null}

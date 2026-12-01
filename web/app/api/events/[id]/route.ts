@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { getSession } from "@/lib/supabase/server";
 import { deleteEvent, updateEvent } from "@/lib/events-server";
-import { errorResponse, eventInputSchema, scopeSchema, unauthorized } from "@/lib/api";
+import { errorResponse, eventInputSchema, scopeSchema, unauthorized, forbidden } from "@/lib/api";
 
 export const maxDuration = 30;
 
@@ -9,6 +9,7 @@ export const maxDuration = 30;
 export async function PATCH(req: NextRequest, ctx: RouteContext<"/api/events/[id]">) {
   const session = await getSession();
   if (!session) return unauthorized();
+  if (!session.canWrite) return forbidden();
   try {
     const { id } = await ctx.params;
     const scope = scopeSchema.parse(req.nextUrl.searchParams.get("scope") ?? undefined);
@@ -23,6 +24,7 @@ export async function PATCH(req: NextRequest, ctx: RouteContext<"/api/events/[id
 export async function DELETE(req: NextRequest, ctx: RouteContext<"/api/events/[id]">) {
   const session = await getSession();
   if (!session) return unauthorized();
+  if (!session.canWrite) return forbidden();
   try {
     const { id } = await ctx.params;
     const scope = scopeSchema.parse(req.nextUrl.searchParams.get("scope") ?? undefined);

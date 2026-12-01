@@ -1,7 +1,7 @@
 import DiscordLoginButton from "@/components/DiscordLoginButton";
 
 const MESSAGES: Record<string, string> = {
-  not_allowed: "This Discord account isn't allowed to use Pi Calendar.",
+  discord_required: "Please sign in with Discord.",
   missing_code: "Sign-in was cancelled.",
 };
 

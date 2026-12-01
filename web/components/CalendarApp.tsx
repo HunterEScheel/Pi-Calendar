@@ -12,11 +12,11 @@ import BusyStatus from "./BusyStatus";
 
 
 export default function CalendarApp({
-  userId,
+  isAdmin,
   userName,
   initialCalendars,
 }: {
-  userId: string;
+  isAdmin: boolean;
   userName: string;
   initialCalendars: Calendar[];
 }) {
@@ -65,7 +65,16 @@ export default function CalendarApp({
 
   const range = useMemo(() => viewRange(view, anchor), [view, anchor]);
   const calById = useMemo(() => new Map(calendars.map((c) => [c.id, c])), [calendars]);
-  const visibleIds = useMemo(() => new Set(calendars.filter((c) => c.show_on_web).map((c) => c.id)), [calendars]);
+  // Admins decide which calendars are on the web for everyone (show_on_web);
+  // the sidebar checkboxes hide calendars just on this device.
+  const [hidden, setHidden] = useState<Set<string>>(new Set());
+  useEffect(() => {
+    try {
+      setHidden(new Set(JSON.parse(localStorage.getItem("pical.hidden") ?? "[]")));
+    } catch {}
+  }, []);
+  const webCalendars = useMemo(() => calendars.filter((c) => c.show_on_web), [calendars]);
+  const visibleIds = useMemo(() => new Set(webCalendars.filter((c) => !hidden.has(c.id)).map((c) => c.id)), [webCalendars, hidden]);
   const visibleEvents = useMemo(() => events.filter((e) => visibleIds.has(e.calendar_id)), [events, visibleIds]);
 
   const loadCalendars = useCallback(async () => {
@@ -96,9 +105,9 @@ export default function CalendarApp({
       t = setTimeout(() => loadRef.current(), 300);
     };
     const ch = supabase
-      .channel(`user-${userId}`)
-      .on("postgres_changes", { event: "*", schema: "picalendar", table: "events", filter: `user_id=eq.${userId}` }, bump)
-      .on("postgres_changes", { event: "*", schema: "picalendar", table: "calendars", filter: `user_id=eq.${userId}` }, () => {
+      .channel("picalendar-web")
+      .on("postgres_changes", { event: "*", schema: "picalendar", table: "events" }, bump)
+      .on("postgres_changes", { event: "*", schema: "picalendar", table: "calendars" }, () => {
         loadCalendars();
         bump();
       })
@@ -110,14 +119,22 @@ export default function CalendarApp({
       document.removeEventListener("visibilitychange", onVisible);
       supabase.removeChannel(ch);
     };
-  }, [supabase, userId, loadCalendars]);
+  }, [supabase, loadCalendars]);
 
-  const toggleWeb = async (c: Calendar) => {
-    setCalendars((cs) => cs.map((x) => (x.id === c.id ? { ...x, show_on_web: !x.show_on_web } : x)));
-    await supabase.from("calendars").update({ show_on_web: !c.show_on_web }).eq("id", c.id);
+  const toggleHidden = (c: Calendar) => {
+    setHidden((h) => {
+      const next = new Set(h);
+      if (next.has(c.id)) next.delete(c.id);
+      else next.add(c.id);
+      try {
+        localStorage.setItem("pical.hidden", JSON.stringify([...next]));
+      } catch {}
+      return next;
+    });
   };
 
   const toggleComplete = async (e: CalEvent) => {
+    if (!isAdmin) return;
     const completed_at = e.completed_at ? null : new Date().toISOString();
     setEvents((es) => es.map((x) => (x.id === e.id ? { ...x, completed_at } : x)));
     setSelected((s) => (s?.id === e.id ? { ...s, completed_at } : s));
@@ -125,6 +142,7 @@ export default function CalendarApp({
   };
 
   const newEventAt = (start: Date, allDay = false) => {
+    if (!isAdmin) return;
     const cal = calendars.find((c) => c.show_on_web) ?? calendars[0];
     if (!cal) return;
     setDraft({
@@ -226,6 +244,7 @@ export default function CalendarApp({
         <aside
           className={`${sidebar ? "flex" : "hidden"} absolute inset-y-0 left-0 z-30 w-64 flex-col gap-4 overflow-y-auto border-r border-line bg-panel p-4 md:static md:flex`}
         >
+          {isAdmin && (
           <button
             className="rounded-xl bg-accent px-4 py-2 font-medium text-white shadow-sm hover:opacity-90"
             onClick={() => {
@@ -238,20 +257,21 @@ export default function CalendarApp({
           >
             + Create
           </button>
+          )}
           <BusyStatus visibleIds={visibleIds} version={events} />
           <div>
-            <h2 className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted">My calendars</h2>
-            {calendars.length === 0 && <p className="text-sm text-muted">No calendars yet.</p>}
+            <h2 className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted">Calendars</h2>
+            {webCalendars.length === 0 && <p className="text-sm text-muted">No calendars yet.</p>}
             <ul className="space-y-1">
-              {calendars.map((c) => (
+              {webCalendars.map((c) => (
                 <li key={c.id}>
                   <label className="flex cursor-pointer items-center gap-2 rounded-lg px-1 py-1 text-sm hover:bg-line">
                     <input
                       type="checkbox"
                       className="!w-4 h-4 !p-0"
                       style={{ accentColor: c.color }}
-                      checked={c.show_on_web}
-                      onChange={() => toggleWeb(c)}
+                      checked={!hidden.has(c.id)}
+                      onChange={() => toggleHidden(c)}
                     />
                     <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: c.color }} />
                     <span className="truncate">{c.name}</span>
@@ -261,9 +281,13 @@ export default function CalendarApp({
             </ul>
           </div>
           <div className="mt-auto space-y-2 text-sm">
-            <Link href="/settings" className="block w-full rounded-lg border border-line px-3 py-1.5 text-center hover:bg-line">
-              ⚙ Calendars, import &amp; devices
-            </Link>
+            {isAdmin ? (
+              <Link href="/settings" className="block w-full rounded-lg border border-line px-3 py-1.5 text-center hover:bg-line">
+                ⚙ Settings
+              </Link>
+            ) : (
+              <p className="px-1 text-center text-xs text-muted">View only</p>
+            )}
             <form action="/auth/signout" method="post">
               <button className="w-full truncate px-3 py-1 text-xs text-muted hover:underline">Sign out {userName}</button>
             </form>
@@ -315,6 +339,7 @@ export default function CalendarApp({
           event={selected}
           draft={draft}
           calendars={calendars}
+          isAdmin={isAdmin}
           onClose={() => {
             setSelected(null);
             setDraft(null);

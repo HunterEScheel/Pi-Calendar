@@ -3,6 +3,9 @@
 -- Run the whole file once in the SQL editor (or via the Supabase MCP / psql).
 -- Then add `picalendar` to Project Settings -> Data API -> Exposed schemas.
 --
+-- Access: one shared calendar for the household/group. picalendar.users decides
+-- who gets in: is_approved = read everything, is_admin = write everything.
+--
 -- Storage rules: instants are timestamptz (UTC). All-day events are dates
 -- (start_date / end_date, end exclusive); their start_at / end_at hold UTC
 -- midnight of those dates only so range queries work.
@@ -107,6 +110,19 @@ create table if not exists picalendar.devices (
 );
 create index if not exists devices_user_idx on picalendar.devices (user_id);
 
+
+-- People allowed into this app (the auth.users list is shared with other apps).
+-- A row is created on first sign-in (via the website); an admin approves it.
+create table if not exists picalendar.users (
+  id uuid primary key references auth.users (id) on delete cascade,
+  email text,
+  name text,
+  is_approved boolean not null default false, -- read access
+  is_admin boolean not null default false,    -- write access (implies read)
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
 -- ---------------------------------------------------------------------------
 -- updated_at
 -- ---------------------------------------------------------------------------
@@ -126,6 +142,44 @@ create trigger event_series_touch before update on picalendar.event_series
 drop trigger if exists events_touch on picalendar.events;
 create trigger events_touch before update on picalendar.events
   for each row execute function picalendar.touch_updated_at();
+drop trigger if exists users_touch on picalendar.users;
+create trigger users_touch before update on picalendar.users
+  for each row execute function picalendar.touch_updated_at();
+
+-- ---------------------------------------------------------------------------
+-- Access helpers. Policies call these as (select picalendar.is_x()) so Postgres
+-- evaluates them once per statement, not per row; the users table is tiny and
+-- rarely changes, so this is effectively a cached lookup.
+-- ---------------------------------------------------------------------------
+create or replace function picalendar.is_approved()
+returns boolean language sql stable security definer set search_path = '' as $$
+  select coalesce((select u.is_approved or u.is_admin from picalendar.users u where u.id = (select auth.uid())), false);
+$$;
+
+create or replace function picalendar.is_admin()
+returns boolean language sql stable security definer set search_path = '' as $$
+  select coalesce((select u.is_admin from picalendar.users u where u.id = (select auth.uid())), false);
+$$;
+
+revoke execute on function picalendar.is_approved() from public, anon;
+revoke execute on function picalendar.is_admin() from public, anon;
+grant execute on function picalendar.is_approved() to authenticated;
+grant execute on function picalendar.is_admin() to authenticated;
+
+-- Never leave the app without an admin.
+create or replace function picalendar.keep_one_admin()
+returns trigger language plpgsql security definer set search_path = '' as $$
+begin
+  if not exists (select 1 from picalendar.users where is_admin) then
+    raise exception 'At least one admin is required';
+  end if;
+  return null;
+end $$;
+drop trigger if exists users_keep_admin on picalendar.users;
+create constraint trigger users_keep_admin after update or delete on picalendar.users
+  deferrable initially deferred
+  for each row when (old.is_admin) execute function picalendar.keep_one_admin();
+revoke execute on function picalendar.keep_one_admin() from public, anon, authenticated;
 
 -- ---------------------------------------------------------------------------
 -- Privileges + RLS
@@ -135,49 +189,73 @@ grant all on all tables in schema picalendar to service_role;
 grant select, insert, update, delete on picalendar.calendars, picalendar.event_series, picalendar.events
   to authenticated;
 
--- Devices: users read/rename/configure/delete their own; only the service role
--- creates or pairs them. secret_hash is never selectable by clients.
+-- users: everyone reads their own row (to learn their status); admins read all
+-- and change approval/admin flags. Rows are created by the server on sign-in.
+revoke all on picalendar.users from authenticated;
+grant select, update (name, is_approved, is_admin), delete on picalendar.users to authenticated;
+
+-- devices: admins manage; only the service role creates or pairs them.
+-- secret_hash is never selectable by clients.
 revoke all on picalendar.devices from authenticated;
 grant select (id, user_id, name, channel, timezone, days, day_start_hour, day_end_hour, last_seen_at, created_at),
       update (name, timezone, days, day_start_hour, day_end_hour),
       delete
   on picalendar.devices to authenticated;
 
+alter table picalendar.users enable row level security;
 alter table picalendar.calendars enable row level security;
 alter table picalendar.event_series enable row level security;
 alter table picalendar.events enable row level security;
 alter table picalendar.devices enable row level security;
 
-create or replace function picalendar.owns_calendar(cal uuid)
-returns boolean language sql stable security definer set search_path = '' as $$
-  select exists (select 1 from picalendar.calendars c where c.id = cal and c.user_id = (select auth.uid()));
-$$;
-revoke execute on function picalendar.owns_calendar(uuid) from public, anon;
-grant execute on function picalendar.owns_calendar(uuid) to authenticated;
-
+-- Drop policies from the earlier per-user version (safe if absent).
 drop policy if exists "own calendars" on picalendar.calendars;
-create policy "own calendars" on picalendar.calendars for all to authenticated
-  using ((select auth.uid()) = user_id) with check ((select auth.uid()) = user_id);
-
 drop policy if exists "own series" on picalendar.event_series;
-create policy "own series" on picalendar.event_series for all to authenticated
-  using ((select auth.uid()) = user_id)
-  with check ((select auth.uid()) = user_id and picalendar.owns_calendar(calendar_id));
-
 drop policy if exists "own events" on picalendar.events;
-create policy "own events" on picalendar.events for all to authenticated
-  using ((select auth.uid()) = user_id)
-  with check ((select auth.uid()) = user_id and picalendar.owns_calendar(calendar_id));
-
 drop policy if exists "own devices: read" on picalendar.devices;
-create policy "own devices: read" on picalendar.devices for select to authenticated
-  using ((select auth.uid()) = user_id);
 drop policy if exists "own devices: update" on picalendar.devices;
-create policy "own devices: update" on picalendar.devices for update to authenticated
-  using ((select auth.uid()) = user_id) with check ((select auth.uid()) = user_id);
 drop policy if exists "own devices: delete" on picalendar.devices;
-create policy "own devices: delete" on picalendar.devices for delete to authenticated
-  using ((select auth.uid()) = user_id);
+drop function if exists picalendar.owns_calendar(uuid);
+
+drop policy if exists "users: read self or admin" on picalendar.users;
+create policy "users: read self or admin" on picalendar.users for select to authenticated
+  using (id = (select auth.uid()) or (select picalendar.is_admin()));
+drop policy if exists "users: admin update" on picalendar.users;
+create policy "users: admin update" on picalendar.users for update to authenticated
+  using ((select picalendar.is_admin())) with check ((select picalendar.is_admin()));
+drop policy if exists "users: admin delete" on picalendar.users;
+create policy "users: admin delete" on picalendar.users for delete to authenticated
+  using ((select picalendar.is_admin()));
+
+do $$
+declare
+  t text;
+begin
+  foreach t in array array['calendars', 'event_series', 'events'] loop
+    execute format('drop policy if exists "approved read" on picalendar.%I', t);
+    execute format('create policy "approved read" on picalendar.%I for select to authenticated
+                    using ((select picalendar.is_approved()))', t);
+    execute format('drop policy if exists "admin insert" on picalendar.%I', t);
+    execute format('create policy "admin insert" on picalendar.%I for insert to authenticated
+                    with check ((select picalendar.is_admin()))', t);
+    execute format('drop policy if exists "admin update" on picalendar.%I', t);
+    execute format('create policy "admin update" on picalendar.%I for update to authenticated
+                    using ((select picalendar.is_admin())) with check ((select picalendar.is_admin()))', t);
+    execute format('drop policy if exists "admin delete" on picalendar.%I', t);
+    execute format('create policy "admin delete" on picalendar.%I for delete to authenticated
+                    using ((select picalendar.is_admin()))', t);
+  end loop;
+end $$;
+
+drop policy if exists "devices: admin read" on picalendar.devices;
+create policy "devices: admin read" on picalendar.devices for select to authenticated
+  using ((select picalendar.is_admin()));
+drop policy if exists "devices: admin update" on picalendar.devices;
+create policy "devices: admin update" on picalendar.devices for update to authenticated
+  using ((select picalendar.is_admin())) with check ((select picalendar.is_admin()));
+drop policy if exists "devices: admin delete" on picalendar.devices;
+create policy "devices: admin delete" on picalendar.devices for delete to authenticated
+  using ((select picalendar.is_admin()));
 
 -- ---------------------------------------------------------------------------
 -- Realtime
@@ -196,21 +274,21 @@ begin
   end if;
 end $$;
 
-create or replace function picalendar.ping_user_devices(uids uuid[])
-returns void language plpgsql security definer set search_path = '' as $$
-declare
-  r record;
-begin
-  for r in select d.channel from picalendar.devices d where d.user_id = any (uids) loop
-    perform realtime.send('{}'::jsonb, 'changed', 'picalendar-device-' || r.channel, false);
-  end loop;
-end $$;
+drop function if exists picalendar.ping_user_devices(uuid[]); -- from the per-user version
 
+-- The calendar is shared, so any change pings every paired device.
 -- Statement-level so a bulk import pings once per statement, not once per row.
 create or replace function picalendar.ping_changed_rows()
 returns trigger language plpgsql security definer set search_path = '' as $$
+declare
+  r record;
 begin
-  perform picalendar.ping_user_devices(array(select distinct c.user_id from changed_rows c));
+  if not exists (select 1 from changed_rows) then
+    return null; -- e.g. an UPDATE that matched nothing
+  end if;
+  for r in select d.channel from picalendar.devices d where d.user_id is not null loop
+    perform realtime.send('{}'::jsonb, 'changed', 'picalendar-device-' || r.channel, false);
+  end loop;
   return null;
 end $$;
 
@@ -253,7 +331,12 @@ create trigger devices_ping_upd after update on picalendar.devices
   )
   execute function picalendar.ping_device_on_settings_change();
 
-revoke execute on function picalendar.ping_user_devices(uuid[]) from public, anon, authenticated;
 revoke execute on function picalendar.ping_changed_rows() from public, anon, authenticated;
 revoke execute on function picalendar.ping_device_on_settings_change() from public, anon, authenticated;
 revoke execute on function picalendar.touch_updated_at() from public, anon, authenticated;
+
+-- ---------------------------------------------------------------------------
+-- First admin: sign in to the website once (that creates your row), then run:
+--   update picalendar.users set is_approved = true, is_admin = true where email = 'you@example.com';
+-- After that, approve everyone else from the website (Settings -> People).
+-- ---------------------------------------------------------------------------

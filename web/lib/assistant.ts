@@ -59,7 +59,7 @@ function makeTools(db: Db, userId: string, tz: string, onChange: () => void) {
   const calendarsById = async () => {
     const { data } = await db.from("calendars")
       .select("id, name")
-      .eq("user_id", userId).order("sort_order").order("name");
+      .order("sort_order").order("name");
     return new Map((data ?? []).map((c) => [c.id, c]));
   };
 
@@ -67,7 +67,6 @@ function makeTools(db: Db, userId: string, tz: string, onChange: () => void) {
     const cals = await calendarsById();
     const { data, error } = await db.from("events")
       .select("id, calendar_id, series_id, title, location, all_day, start_at, end_at, start_date, transparency, completed_at")
-      .eq("user_id", userId)
       .lt("start_at", new Date(end).toISOString())
       .gt("end_at", new Date(start).toISOString())
       .order("start_at")
@@ -161,7 +160,7 @@ function makeTools(db: Db, userId: string, tz: string, onChange: () => void) {
       run: async ({ event_id, completed }) => {
         const { error, count } = await db.from("events")
           .update({ completed_at: completed ? new Date().toISOString() : null }, { count: "exact" })
-          .eq("id", event_id).eq("user_id", userId);
+          .eq("id", event_id);
         if (error || !count) throw new Error(error?.message ?? "event not found");
         onChange();
         return { ok: true };
@@ -170,9 +169,12 @@ function makeTools(db: Db, userId: string, tz: string, onChange: () => void) {
   ];
 }
 
-export async function runAssistant(db: Db, userId: string, timeZone: string, history: ChatTurn[]) {
+export async function runAssistant(db: Db, userId: string, canWrite: boolean, timeZone: string, history: ChatTurn[]) {
   let changed = false;
-  const tools = makeTools(db, userId, timeZone, () => { changed = true; });
+  const WRITE_TOOLS = new Set(["create_event", "set_event_completed"]);
+  // Approved (read-only) users get the lookup tools only.
+  const tools = makeTools(db, userId, timeZone, () => { changed = true; })
+    .filter((t) => canWrite || !WRITE_TOOLS.has(t.name));
   const byName = new Map(tools.map((t) => [t.name, t]));
   const openaiTools: ChatCompletionTool[] = tools.map((t) => ({
     type: "function",
@@ -186,7 +188,8 @@ export async function runAssistant(db: Db, userId: string, timeZone: string, his
   const now = new Date().toLocaleString("en-US", { dateStyle: "full", timeStyle: "short", timeZone });
   const messages: ChatCompletionMessageParam[] = [
     { role: "system", content: SYSTEM },
-    { role: "system", content: `Current local time: ${now}. Time zone: ${timeZone}.` },
+    { role: "system", content: `Current local time: ${now}. Time zone: ${timeZone}.` +
+      (canWrite ? "" : " This user has read-only access: you can answer questions but cannot create or change events; say so if asked.") },
     ...history.map((t) => ({ role: t.role, content: t.content }) as ChatCompletionMessageParam),
   ];
 

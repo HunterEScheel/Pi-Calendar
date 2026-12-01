@@ -18,6 +18,7 @@ export const eventInputSchema = z.object({
 export const scopeSchema = z.enum(["this", "all"]).default("this");
 
 export const unauthorized = () => NextResponse.json({ error: "unauthorized" }, { status: 401 });
+export const forbidden = (what = "Only admins can change the calendar") => NextResponse.json({ error: what }, { status: 403 });
 
 export function errorResponse(e: unknown) {
   if (e instanceof z.ZodError) return NextResponse.json({ error: "invalid input", issues: e.issues }, { status: 400 });

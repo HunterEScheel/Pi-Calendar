@@ -5,7 +5,7 @@ A self-contained calendar. There's no Google or other external calendar; you bri
 | Part | Folder | Runs on | What it does |
 |---|---|---|---|
 | **API** | `api/` | Your shared Supabase project (own `picalendar` schema) | Stores calendars and events in UTC, enforces per-user access with RLS, pushes changes over websockets, serves the Pi feed |
-| **Website + PWA** | `web/` | Vercel (Next.js 16) | Discord sign-in. 1 day / 3 days / 1 week / 1 month views with prev/next, Today, jump-to-date, swipe and keyboard navigation. Create, edit and delete events, including **repeating events** (edit or delete one occurrence or the whole series). **Mark complete**, notes, **.ics import**, an **AI assistant** (OpenAI) that checks whether you're busy and adds events to a calendar you name. Manage calendars (name, color, order, show on web / Pi) and pair Pi displays |
+| **Website + PWA** | `web/` | Vercel (Next.js 16) | Discord sign-in with admin approval (approved = view, admin = edit). 1 day / 3 days / 1 week / 1 month views with prev/next, Today, jump-to-date, swipe and keyboard navigation. Create, edit and delete events, including **repeating events** (edit or delete one occurrence or the whole series). **Mark complete**, notes, **.ics import**, an **AI assistant** (OpenAI) that checks whether you're busy and adds events to a calendar you name. Manage calendars (name, color, order, show on web / Pi) and pair Pi displays |
 | **Pi OS** | `pi/` | Raspberry Pi Zero W | Read-only 2-day kiosk display (today + tomorrow). Events are grouped by calendar (one lane per calendar inside each day, overlapping events side by side), with all-day events, a now line, "Now / Next", and extra info: location, link marker, completion ✓, notes |
 
 ```
@@ -56,11 +56,25 @@ Import the repo with **root directory `web`** and set the variables from [`web/.
 |---|---|
 | `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | public |
 | `SUPABASE_SECRET_KEY` | server only. Used for Pi pairing and the daily cron |
-| `ALLOWED_DISCORD_IDS` | optional, comma-separated. Because the Supabase project is shared, this keeps other apps' users out. Find your id under Discord → Settings → Advanced → Developer Mode, then right-click yourself → Copy User ID |
 | `CRON_SECRET` | any long random string. Vercel Cron sends it to `/api/cron/extend-series` (schedule in `vercel.json`) |
 | `OPENAI_API_KEY`, `OPENAI_MODEL` | AI assistant. The model defaults to `gpt-5` |
 
-On your first sign-in a "Personal" calendar is created. Import more under **Settings → Import .ics**.
+**Make yourself admin (once):** sign in on the website. You'll see "Waiting for approval", and your row is now in `picalendar.users`. Then run this in the Supabase SQL editor:
+```sql
+update picalendar.users set is_approved = true, is_admin = true where email = 'you@example.com';
+```
+Reload the site. A "Personal" calendar is created, and you can import more under **Settings → Import .ics**. From then on, approve other people under **Settings → People**.
+
+### Access
+It's one shared calendar (e.g. a household). `picalendar.users` controls who gets in:
+
+| | Pending (new sign-in) | `is_approved` | `is_admin` |
+|---|---|---|---|
+| See calendars and events, ask the assistant questions | – | ✅ | ✅ |
+| Create, edit, delete and complete events, notes, import `.ics` | – | – | ✅ |
+| Manage calendars, Pi displays and people | – | – | ✅ |
+
+Anyone in your shared Supabase project's `auth.users` who signs in with Discord appears under **People** as pending, and can't see anything until approved. There's always at least one admin: the database refuses to remove the last one.
 
 Local dev: copy `.env.example` to `.env.local`, run `npm install`, then `npm run dev`. Tests: `npm test`.
 
@@ -93,7 +107,8 @@ Tests: `cd pi && python3 -m unittest discover -s tests -t .`
 ---
 
 ## Security model
-- RLS on every table: users only see and change their own rows. Inserts into a calendar you don't own are rejected.
-- Website access requires a Discord identity, optionally limited to `ALLOWED_DISCORD_IDS`.
+- RLS on every table: reads require `is_approved` (or admin), writes require `is_admin`. The check is a tiny cached lookup in `picalendar.users`.
+- People can see only their own `users` row (to learn their status). Only admins can approve users or grant admin, and nobody can approve themselves.
+- Website access requires a Discord identity plus approval.
 - Pi devices generate their own secret and send only its SHA-256 hash when pairing. Clients can never read `secret_hash`, and the Pi feed is read-only.
 - The service-role key is used only server-side for pairing and the cron job.
