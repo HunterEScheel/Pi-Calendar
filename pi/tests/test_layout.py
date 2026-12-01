@@ -67,7 +67,7 @@ class DayLayoutTest(unittest.TestCase):
 class FeedParsing(unittest.TestCase):
     def test_utc_to_local_and_all_day(self):
         snap = parse_feed({
-            "device": {"name": "Kitchen", "timezone": "America/Chicago", "days": 3,
+            "device": {"name": "Kitchen", "timezone": "America/Chicago", "days": 2,
                        "day_start_hour": 7, "day_end_hour": 22, "channel": "abc"},
             "calendars": [{"id": "c1", "summary": "Family", "display_name": None, "color": "#123456"}],
             "events": [

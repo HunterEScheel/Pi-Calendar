@@ -1,6 +1,6 @@
 """Pi Calendar display loop.
 
-States: pairing (shows a code) -> paired (3-day view). The feed is fetched on
+States: pairing (shows a code) -> paired (2-day view). The feed is fetched on
 start, on every Realtime ping (debounced), and every PICAL_REFRESH_MINUTES as a
 safety net. The screen redraws on data change and once a minute for the clock.
 """

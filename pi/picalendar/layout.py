@@ -1,4 +1,4 @@
-"""Layout for the 3-day view. layout_overlaps mirrors web/lib/layout.ts."""
+"""Layout for the 2-day view. layout_overlaps mirrors web/lib/layout.ts."""
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Callable, Generic, Sequence, TypeVar

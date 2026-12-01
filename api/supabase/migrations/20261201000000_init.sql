@@ -102,7 +102,7 @@ create table public.devices (
   pair_code text unique,
   pair_expires_at timestamptz,
   timezone text not null default 'UTC',
-  days integer not null default 3 check (days between 1 and 7),
+  days integer not null default 2 check (days between 1 and 7),
   day_start_hour integer not null default 7 check (day_start_hour between 0 and 23),
   day_end_hour integer not null default 22 check (day_end_hour between 1 and 24),
   last_seen_at timestamptz,

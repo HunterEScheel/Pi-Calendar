@@ -32,7 +32,7 @@ class Event:
 class Settings:
     name: str = "Pi Calendar"
     tz: ZoneInfo = field(default_factory=lambda: ZoneInfo("UTC"))
-    days: int = 3
+    days: int = 2
     day_start_hour: int = 7
     day_end_hour: int = 22
     channel: str = ""
@@ -58,7 +58,7 @@ def parse_feed(feed: dict) -> Snapshot:
     settings = Settings(
         name=d.get("name") or "Pi Calendar",
         tz=tz,
-        days=int(d.get("days") or 3),
+        days=int(d.get("days") or 2),
         day_start_hour=int(d.get("day_start_hour", 7)),
         day_end_hour=int(d.get("day_end_hour", 22)),
         channel=d.get("channel", ""),

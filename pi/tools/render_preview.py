@@ -1,4 +1,4 @@
-"""Render the 3-day view with sample data to a PNG (no display needed).
+"""Render the 2-day view with sample data to a PNG (no display needed).
 
     SDL_VIDEODRIVER=dummy python3 tools/render_preview.py out.png [WIDTHxHEIGHT]
 """
@@ -44,7 +44,7 @@ def sample_feed(now_utc: datetime) -> dict:
                    "start_at": "", "end_at": "", "start_date": str(day1 + timedelta(days=1)),
                    "end_date": str(day1 + timedelta(days=2))})
     return {
-        "device": {"name": "Kitchen", "timezone": "America/Chicago", "days": 3,
+        "device": {"name": "Kitchen", "timezone": "America/Chicago", "days": 2,
                    "day_start_hour": 6, "day_end_hour": 22, "channel": "x"},
         "calendars": [
             {"id": "work", "summary": "Work", "color": "#4285f4"},
