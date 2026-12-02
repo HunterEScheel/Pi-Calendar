@@ -66,8 +66,8 @@ export default function CalendarApp({
 
   const range = useMemo(() => viewRange(view, anchor), [view, anchor]);
   const where = useDayLocations(range.start, range.end);
-  const [pickDay, setPickDay] = useState<Date | null>(null);
-  const onPickLocation = isAdmin ? (d: Date) => setPickDay(d) : undefined;
+  const [pick, setPick] = useState<{ day: Date; who: string | null } | null>(null);
+  const onPickLocation = isAdmin ? (d: Date, calendarId?: string) => setPick({ day: d, who: calendarId ?? null }) : undefined;
   const calById = useMemo(() => new Map(calendars.map((c) => [c.id, c])), [calendars]);
   // Admins decide which calendars are on the web for everyone (show_on_web);
   // the sidebar checkboxes hide calendars just on this device.
@@ -79,6 +79,8 @@ export default function CalendarApp({
   }, []);
   const webCalendars = useMemo(() => calendars.filter((c) => c.show_on_web), [calendars]);
   const visibleIds = useMemo(() => new Set(webCalendars.filter((c) => !hidden.has(c.id)).map((c) => c.id)), [webCalendars, hidden]);
+  // People = calendars with their own column (not "All columns" ones like Everyone).
+  const people = useMemo(() => webCalendars.filter((c) => visibleIds.has(c.id) && !c.spans_all), [webCalendars, visibleIds]);
   // Shown if any of its calendars is visible.
   const visibleEvents = useMemo(() => events.filter((e) => calendarsOf(e).some((id) => visibleIds.has(id))), [events, visibleIds]);
 
@@ -264,13 +266,14 @@ export default function CalendarApp({
           </button>
           )}
           <BusyStatus
-            people={webCalendars.filter((c) => visibleIds.has(c.id) && !c.spans_all)}
+            people={people}
             spanning={new Set(calendars.filter((c) => c.spans_all).map((c) => c.id))}
             version={events}
           />
           <UpcomingTrips
             locations={where.locations}
-            todayWhere={where.whereOn(new Date())}
+            people={people}
+            whereOn={where.whereOn}
             version={where.whereOn}
             onPick={(d) => {
               setAnchor(d);
@@ -341,6 +344,7 @@ export default function CalendarApp({
               onCreate={(d) => newEventAt(d, true)}
               whereOn={where.whereOn}
               onPickLocation={onPickLocation}
+              people={people}
               onPickDay={(d) => {
                 setAnchor(d);
                 changeView("day");
@@ -355,7 +359,7 @@ export default function CalendarApp({
               onCreate={newEventAt}
               whereOn={where.whereOn}
               onPickLocation={onPickLocation}
-              lanes={view === "day" || view === "3day" ? webCalendars.filter((c) => visibleIds.has(c.id) && !c.spans_all) : undefined}
+              lanes={view === "day" || view === "3day" ? people : undefined}
             />
           )}
         </main>
@@ -363,15 +367,17 @@ export default function CalendarApp({
         {assistant && <Assistant onClose={() => setAssistant(false)} onChanged={loadEvents} />}
       </div>
 
-      {pickDay && (
+      {pick && (
         <LocationModal
-          day={pickDay}
-          where={where.whereOn(pickDay)}
+          day={pick.day}
+          initialWho={pick.who}
+          people={people}
+          whereOn={where.whereOn}
           locations={where.locations}
           defaultLocation={where.defaultLocation}
-          onClose={() => setPickDay(null)}
+          onClose={() => setPick(null)}
           onSaved={() => {
-            setPickDay(null);
+            setPick(null);
             where.reload();
           }}
         />

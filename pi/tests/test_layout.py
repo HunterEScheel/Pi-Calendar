@@ -131,6 +131,18 @@ class Locations(unittest.TestCase):
         self.assertTrue(snap.where(d(12))[1])
         self.assertFalse(snap.where(d(14))[1])
 
+    def test_person_overrides_household(self):
+        snap = parse_feed({
+            "device": {"timezone": "America/Chicago"}, "calendars": [], "events": [],
+            "default_location": {"name": "Home", "color": "#111111"},
+            "locations": [{"day": "2026-12-12", "calendar_id": None, "name": "Lake cabin", "color": "#22c55e"},
+                          {"day": "2026-12-12", "calendar_id": "kids", "name": "Grandma", "color": "#f59e0b"}],
+        })
+        d = datetime(2026, 12, 12).date()
+        self.assertEqual(snap.where(d)[0].name, "Lake cabin")
+        self.assertEqual(snap.where(d, "kids")[0].name, "Grandma")
+        self.assertEqual(snap.where(d, "dad")[0].name, "Lake cabin")  # follows the household
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -49,7 +49,9 @@ def sample_feed(now_utc: datetime) -> dict:
                    "end_date": str(day1 + timedelta(days=2))})
     return {
         "default_location": {"name": "Home", "color": "#4285f4"},
-        "locations": [{"day": str(day1 + timedelta(days=1)), "name": "Lake cabin", "color": "#22c55e"}],
+        "locations": [{"day": str(day1 + timedelta(days=1)), "calendar_id": None, "name": "Lake cabin", "color": "#22c55e"},
+                      {"day": str(day1 + timedelta(days=1)), "calendar_id": "work", "name": "Home", "color": "#4285f4"},
+                      {"day": str(day1), "calendar_id": "fitness", "name": "Grandma's", "color": "#f59e0b"}],
         "device": {"name": "Kitchen", "timezone": "America/Chicago", "days": 2,
                    "day_start_hour": 6, "day_end_hour": 22, "channel": "x"},
         "calendars": [

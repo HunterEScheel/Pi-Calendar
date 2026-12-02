@@ -430,13 +430,32 @@ begin
 end $$;
 drop table if exists picalendar.app_settings;
 
+-- One row per (day, who): calendar_id null = the whole household; a calendar
+-- (person) row overrides the household pick for that person on that day.
 create table if not exists picalendar.day_locations (
-  day date primary key,
+  id uuid primary key default gen_random_uuid(),
+  day date not null,
+  calendar_id uuid references picalendar.calendars (id) on delete cascade,
   location_id uuid not null references picalendar.locations (id) on delete cascade,
   updated_by uuid references auth.users (id) on delete set null default auth.uid(),
   updated_at timestamptz not null default now()
 );
+-- Upgrade the earlier one-row-per-day version in place (keeps existing picks as household picks).
+alter table picalendar.day_locations add column if not exists calendar_id uuid
+  references picalendar.calendars (id) on delete cascade;
+alter table picalendar.day_locations add column if not exists id uuid not null default gen_random_uuid();
+do $$
+begin
+  if exists (select 1 from pg_constraint c
+             join pg_attribute a on a.attrelid = c.conrelid and a.attnum = any (c.conkey)
+             where c.conrelid = 'picalendar.day_locations'::regclass and c.contype = 'p' and a.attname = 'day') then
+    alter table picalendar.day_locations drop constraint day_locations_pkey;
+    alter table picalendar.day_locations add primary key (id);
+  end if;
+end $$;
+create unique index if not exists day_locations_day_who on picalendar.day_locations (day, calendar_id) nulls not distinct;
 create index if not exists day_locations_location_idx on picalendar.day_locations (location_id);
+create index if not exists day_locations_calendar_idx on picalendar.day_locations (calendar_id);
 
 drop trigger if exists locations_touch on picalendar.locations;
 create trigger locations_touch before update on picalendar.locations

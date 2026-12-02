@@ -32,7 +32,7 @@ Guidelines:
 - For repeating events ("every Tuesday", "daily standup"), pass an RFC 5545 RRULE such as FREQ=WEEKLY;BYDAY=TU, with COUNT or UNTIL (UNTIL=YYYYMMDDT235959) if the user gave an end.
 - If no duration is given, use 1 hour for meetings/appointments, 30 minutes for calls.
 - After creating an event, confirm title, calendar, and local date/time in one short sentence. Mention any overlap with existing events.
-- Locations: each day is at one location from a fixed list; days not set are at the default location (usually Home). Use where_are_we for "where are we/will we be" questions, and set_location for "we're at X from A to B" (the location must already be in the list; if it isn't, say so and list the options).
+- Locations: calendars usually represent people. Each day the household is at one location from a fixed list (default: usually Home), and any person can be somewhere else that day. Use where_are_we for "where are we/is X" questions, and set_location for "we're at X from A to B" (everyone) or "the kids are at Grandma's Saturday" (people). The location must already be in the list; if it isn't, say so and list the options.
 - Keep replies short and conversational; this is a chat panel, often on a phone. No markdown headings.`;
 
 function fmtLocal(iso: string, tz: string, allDay: boolean, dateOnly?: string | null) {
@@ -182,50 +182,92 @@ function makeTools(db: Db, userId: string, tz: string, onChange: () => void) {
     }),
     tool({
       name: "where_are_we",
-      description: "Where the household is on each day in a date range (inclusive). Days not set fall back to the default location.",
+      description: "Where the household, and each person (calendar) who is somewhere else, is on each day in a date range (inclusive). A person follows the household unless they have their own pick; days with no pick fall back to the default location.",
       schema: z.object({ start_date: dateArg, end_date: dateArg }),
       run: async ({ start_date, end_date }) => {
-        const [locs, days] = await Promise.all([
+        const [locs, days, cals] = await Promise.all([
           db.from("locations").select("id, name, is_default"),
-          db.from("day_locations").select("day, location_id").gte("day", start_date).lte("day", end_date),
+          db.from("day_locations").select("day, calendar_id, location_id").gte("day", start_date).lte("day", end_date),
+          db.from("calendars").select("id, name, spans_all"),
         ]);
-        const byId = new Map((locs.data ?? []).map((l: { id: string; name: string }) => [l.id, l.name]));
+        const locName = new Map((locs.data ?? []).map((l: { id: string; name: string }) => [l.id, l.name]));
+        const calName = new Map((cals.data ?? []).map((c: { id: string; name: string }) => [c.id, c.name]));
         const def = (locs.data ?? []).find((l: { is_default: boolean }) => l.is_default) as { name: string } | undefined;
-        const set = new Map((days.data ?? []).map((d: { day: string; location_id: string }) => [d.day, d.location_id]));
-        const out: { date: string; weekday: string; location: string | null; away: boolean }[] = [];
+        const rows = (days.data ?? []) as { day: string; calendar_id: string | null; location_id: string }[];
+        const out: { date: string; weekday: string; everyone: string | null; away: boolean; elsewhere?: Record<string, string> }[] = [];
         for (let d = new Date(`${start_date}T12:00:00Z`); d.toISOString().slice(0, 10) <= end_date && out.length < 120; d.setUTCDate(d.getUTCDate() + 1)) {
           const day = d.toISOString().slice(0, 10);
-          const name = (set.has(day) ? byId.get(set.get(day)!) : def?.name) ?? null;
-          out.push({ date: day, weekday: d.toLocaleDateString("en-US", { weekday: "short", timeZone: "UTC" }), location: name, away: Boolean(name && name !== def?.name) });
+          const hh = rows.find((r) => r.day === day && !r.calendar_id);
+          const everyone = (hh ? locName.get(hh.location_id) : def?.name) ?? null;
+          const elsewhere: Record<string, string> = {};
+          for (const r of rows.filter((r) => r.day === day && r.calendar_id)) {
+            const place = locName.get(r.location_id);
+            const who = calName.get(r.calendar_id!);
+            if (place && who && place !== everyone) elsewhere[who] = place;
+          }
+          out.push({
+            date: day,
+            weekday: d.toLocaleDateString("en-US", { weekday: "short", timeZone: "UTC" }),
+            everyone,
+            away: Boolean(everyone && everyone !== def?.name),
+            ...(Object.keys(elsewhere).length ? { elsewhere } : {}),
+          });
         }
         return { default_location: def?.name ?? null, days: out };
       },
     }),
     tool({
       name: "set_location",
-      description: "Set where the household will be for every day in a date range (inclusive). Use the default location's name to mark days as home.",
-      schema: z.object({ start_date: dateArg, end_date: dateArg, location: z.string().describe("Location name from the list (case-insensitive)") }),
-      run: async ({ start_date, end_date, location }) => {
+      description: "Set where people will be for every day in a date range (inclusive). Omit `people` for the whole household; pass calendar names to set it for just those people. For people, location 'same as everyone' removes their own pick so they follow the household again. Use the default location's name for home.",
+      schema: z.object({
+        start_date: dateArg,
+        end_date: dateArg,
+        location: z.string().describe("Location name from the list (case-insensitive), or 'same as everyone' (people only)"),
+        people: z.array(z.string()).optional().describe("Calendar/person names; omit for everyone"),
+      }),
+      run: async ({ start_date, end_date, location, people }) => {
         if (end_date < start_date) throw new Error("end_date is before start_date");
-        const { data: locs } = await db.from("locations").select("id, name, is_default");
+        const [{ data: locs }, { data: cals }] = await Promise.all([
+          db.from("locations").select("id, name, is_default"),
+          db.from("calendars").select("id, name, spans_all"),
+        ]);
         const all = (locs ?? []) as { id: string; name: string; is_default: boolean }[];
-        const match = all.find((l) => l.name.toLowerCase() === location.toLowerCase()) ??
-          all.find((l) => l.name.toLowerCase().includes(location.toLowerCase()));
-        if (!match) return { ok: false, error: `Unknown location. Options: ${all.map((l) => l.name).join(", ") || "(none yet)"}` };
-        if (match.is_default) {
-          const { error } = await db.from("day_locations").delete().gte("day", start_date).lte("day", end_date);
-          if (error) throw new Error(error.message);
-        } else {
-          const rows = [];
-          for (let d = new Date(`${start_date}T12:00:00Z`); d.toISOString().slice(0, 10) <= end_date; d.setUTCDate(d.getUTCDate() + 1)) {
-            rows.push({ day: d.toISOString().slice(0, 10), location_id: match.id });
-            if (rows.length > 366) throw new Error("Range too long");
+        const calendars = ((cals ?? []) as { id: string; name: string; spans_all: boolean }[]).filter((c) => !c.spans_all);
+        const find = <T extends { name: string }>(list: T[], q: string) =>
+          list.find((x) => x.name.toLowerCase() === q.toLowerCase()) ?? list.find((x) => x.name.toLowerCase().includes(q.toLowerCase()));
+
+        const who: (string | null)[] = [];
+        for (const p of people ?? []) {
+          const c = find(calendars, p);
+          if (!c) return { ok: false, error: `Unknown person/calendar "${p}". Options: ${calendars.map((c) => c.name).join(", ")}` };
+          who.push(c.id);
+        }
+        if (!who.length) who.push(null);
+
+        const follow = /same as everyone|household|everyone/i.test(location) && who[0] !== null;
+        const match = follow ? null : find(all, location);
+        if (!follow && !match) return { ok: false, error: `Unknown location. Options: ${all.map((l) => l.name).join(", ") || "(none yet)"}` };
+
+        const days: string[] = [];
+        for (let d = new Date(`${start_date}T12:00:00Z`); d.toISOString().slice(0, 10) <= end_date; d.setUTCDate(d.getUTCDate() + 1)) {
+          days.push(d.toISOString().slice(0, 10));
+          if (days.length > 366) throw new Error("Range too long");
+        }
+        for (const calendarId of who) {
+          const clear = calendarId === null ? match!.is_default : follow;
+          if (clear) {
+            let q = db.from("day_locations").delete().gte("day", start_date).lte("day", end_date);
+            q = calendarId === null ? q.is("calendar_id", null) : q.eq("calendar_id", calendarId);
+            const { error } = await q;
+            if (error) throw new Error(error.message);
+          } else {
+            const { error } = await db.from("day_locations")
+              .upsert(days.map((day) => ({ day, calendar_id: calendarId, location_id: match!.id })), { onConflict: "day,calendar_id" });
+            if (error) throw new Error(error.message);
           }
-          const { error } = await db.from("day_locations").upsert(rows, { onConflict: "day" });
-          if (error) throw new Error(error.message);
         }
         onChange();
-        return { ok: true, location: match.name, start_date, end_date };
+        return { ok: true, location: follow ? "same as everyone" : match!.name, people: people ?? "everyone", start_date, end_date };
       },
     }),
   ];

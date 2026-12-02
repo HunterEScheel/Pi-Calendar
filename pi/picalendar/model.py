@@ -57,11 +57,12 @@ class Snapshot:
     calendars: list[Calendar]
     events: list[Event]
     default_place: Place | None = None
-    day_places: dict[date, Place] = field(default_factory=dict)
+    # (day, calendar_id or None for the whole household) -> place
+    day_places: dict[tuple[date, str | None], Place] = field(default_factory=dict)
 
-    def where(self, day: date) -> tuple[Place | None, bool]:
-        """(place, away) for a calendar day: the explicit pick, else the default location."""
-        p = self.day_places.get(day)
+    def where(self, day: date, calendar_id: str | None = None) -> tuple[Place | None, bool]:
+        """(place, away) for a day: the person's own pick, else the household pick, else the default."""
+        p = (self.day_places.get((day, calendar_id)) if calendar_id else None) or self.day_places.get((day, None))
         if p is None:
             return self.default_place, False
         away = self.default_place is None or p.name != self.default_place.name
@@ -126,7 +127,7 @@ def parse_feed(feed: dict) -> Snapshot:
     d = feed.get("default_location")
     default_place = Place(d["name"], d.get("color") or "#f59e0b") if d and d.get("name") else None
     day_places = {
-        date.fromisoformat(x["day"]): Place(x["name"], x.get("color") or "#f59e0b")
+        (date.fromisoformat(x["day"]), x.get("calendar_id")): Place(x["name"], x.get("color") or "#f59e0b")
         for x in feed.get("locations", []) if x.get("name")
     }
     return Snapshot(settings, cals, events, default_place, day_places)

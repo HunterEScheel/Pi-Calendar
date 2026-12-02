@@ -1,20 +1,27 @@
 import { useEffect, useState } from "react";
 import { supabase } from "@/lib/supabase";
-import { setDaysLocation, type DayWhere } from "@/lib/locations";
-import { LOCATION_COLUMNS, PALETTE, type Location } from "@/lib/types";
+import { SAME_AS_EVERYONE, setDaysLocation, type DayWhere } from "@/lib/locations";
+import { LOCATION_COLUMNS, PALETTE, type Calendar, type Location } from "@/lib/types";
 import { addDays, parseDate, toDateString } from "@/lib/time";
 
-/** Admin dialog: set where we'll be for a day or a range of days (e.g. a weekend trip). */
+/**
+ * Admin dialog: set where everyone (or particular people) will be for a day or
+ * a range of days, e.g. a weekend trip, or "the kids are at Grandma's".
+ */
 export default function LocationModal({
   day,
-  where,
+  initialWho,
+  people,
+  whereOn,
   locations,
   defaultLocation,
   onClose,
   onSaved,
 }: {
   day: Date;
-  where: DayWhere;
+  initialWho: string | null; // calendar id, or null = everyone
+  people: Calendar[];
+  whereOn: (d: Date, calendarId?: string | null) => DayWhere;
   locations: Location[];
   defaultLocation: Location | null;
   onClose: () => void;
@@ -22,7 +29,12 @@ export default function LocationModal({
 }) {
   const [from, setFrom] = useState(toDateString(day));
   const [to, setTo] = useState(toDateString(day));
-  const [locationId, setLocationId] = useState<string | null>(where.location?.id ?? defaultLocation?.id ?? null);
+  // Who: [] = everyone (the household), otherwise these people.
+  const [who, setWho] = useState<string[]>(initialWho ? [initialWho] : []);
+  const initial = whereOn(day, initialWho);
+  const [locationId, setLocationId] = useState<string | null>(
+    initialWho && !initial.personal ? SAME_AS_EVERYONE : initial.location?.id ?? defaultLocation?.id ?? null,
+  );
   const [list, setList] = useState(locations);
   const [newName, setNewName] = useState("");
   const [busy, setBusy] = useState(false);
@@ -62,7 +74,7 @@ export default function LocationModal({
     setError(null);
     try {
       const def = list.find((l) => l.is_default)?.id ?? null;
-      await setDaysLocation(from, to, locationId, def);
+      await setDaysLocation(from, to, locationId!, def, who.length ? who : [null]);
       onSaved();
     } catch (e) {
       setError(e instanceof Error ? e.message : "Save failed");
@@ -79,7 +91,38 @@ export default function LocationModal({
         className="w-full max-w-md rounded-t-2xl bg-panel p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] shadow-xl sm:rounded-2xl"
         onClick={(e) => e.stopPropagation()}
       >
-        <h2 className="text-lg font-semibold">Where will we be?</h2>
+        <h2 className="text-lg font-semibold">{who.length ? "Where will they be?" : "Where will we be?"}</h2>
+
+        {people.length > 0 && (
+          <div className="mt-3">
+            <div className="mb-1 text-xs text-muted">Who</div>
+            <div className="flex flex-wrap gap-1.5">
+              <button
+                onClick={() => {
+                  setWho([]);
+                  if (locationId === SAME_AS_EVERYONE) setLocationId(whereOn(day).location?.id ?? defaultLocation?.id ?? null);
+                }}
+                className={`rounded-full border px-3 py-1 text-sm ${who.length === 0 ? "border-accent bg-accent/15 font-medium" : "border-line text-muted"}`}
+              >
+                Everyone
+              </button>
+              {people.map((c) => {
+                const on = who.includes(c.id);
+                return (
+                  <button
+                    key={c.id}
+                    onClick={() => setWho((w) => (on ? w.filter((x) => x !== c.id) : [...w, c.id]))}
+                    className={`flex items-center gap-1.5 rounded-full border px-3 py-1 text-sm ${on ? "font-medium" : "border-line text-muted"}`}
+                    style={on ? { borderColor: c.color, background: `${c.color}22` } : undefined}
+                  >
+                    <span className="h-2 w-2 rounded-full" style={{ background: c.color }} />
+                    {c.name}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
 
         <div className="mt-3 grid grid-cols-2 gap-2">
           <label className="text-xs text-muted">
@@ -101,6 +144,15 @@ export default function LocationModal({
         </div>
 
         <div className="mt-4 flex flex-wrap gap-2">
+          {who.length > 0 && (
+            <button
+              onClick={() => setLocationId(SAME_AS_EVERYONE)}
+              className={`rounded-full border px-3 py-1.5 text-sm ${locationId === SAME_AS_EVERYONE ? "border-accent bg-accent/15 font-medium" : "border-line"}`}
+              title="Follow the household's location on these days"
+            >
+              Same as everyone
+            </button>
+          )}
           {list.map((l) => {
             const on = l.id === locationId;
             return (

@@ -233,6 +233,7 @@ class Renderer:
                 self.blit(self.f.body, ellipsize(self.f.body, t, r.w - self.px(8)), text_on(rgb), (r.x + self.px(4), r.centery), "midleft")
                 y += chip_h + self.px(2)
 
+            lane_labels: list = []
             # Lane separators + colour tabs (grouping by calendar).
             if len(lanes) > 1:
                 for li, lid in enumerate(lanes):
@@ -243,10 +244,26 @@ class Renderer:
                     if cal:
                         lw = int(w / len(lanes))
                         pygame.draw.rect(sc, hex_rgb(cal.color), (lx + 1, grid_top, lw - 1, self.px(3)))
+                        lane_labels.append((lx, lw, cal, lid))
 
             # Timed events.
             for b in dl.blocks:
                 self._block(b, x0, w, grid_top, grid_h, now)
+
+            # A person somewhere other than the household that day: label atop their column.
+            household, _ = snap.where(dl.day.date())
+            for lx, lw, cal, lid in lane_labels:
+                place, away = snap.where(dl.day.date(), lid)
+                if not place or (household and place.name == household.name):
+                    continue
+                text = ellipsize(self.f.small, ("✈ " if away else "⌂ ") + place.name, lw - self.px(6))
+                if not text:
+                    continue
+                surf = self.f.small.render(text, True, hex_rgb(place.color) if away else FG)
+                box = surf.get_rect(midtop=(lx + lw // 2, grid_top + self.px(5))).inflate(self.px(6), self.px(2))
+                pygame.draw.rect(sc, PANEL, box, border_radius=self.px(3))
+                pygame.draw.rect(sc, hex_rgb(place.color), box, width=1, border_radius=self.px(3))
+                sc.blit(surf, surf.get_rect(center=box.center))
 
             # Now line.
             if is_today:

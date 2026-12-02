@@ -16,6 +16,7 @@ export default function MonthGrid({
   onPickDay,
   whereOn,
   onPickLocation,
+  people = [],
 }: {
   days: Date[];
   anchor: Date;
@@ -24,8 +25,10 @@ export default function MonthGrid({
   onSelect: (e: CalEvent) => void;
   onCreate: (d: Date) => void;
   onPickDay: (d: Date) => void;
-  whereOn: (d: Date) => DayWhere;
-  onPickLocation?: (d: Date) => void;
+  whereOn: (d: Date, calendarId?: string | null) => DayWhere;
+  onPickLocation?: (d: Date, calendarId?: string) => void;
+  /** People (calendars) whose own location is marked when it differs from the household's. */
+  people?: Calendar[];
 }) {
   const today = new Date();
   const byDay = days.map((d) => {
@@ -72,6 +75,21 @@ export default function MonthGrid({
                     <LocationChip compact where={where} onClick={onPickLocation ? () => onPickLocation(d) : undefined} />
                   )}
                 </div>
+                {/* People somewhere other than the household that day: their color, the place in the tooltip. */}
+                {people
+                  .map((c) => ({ c, w: whereOn(d, c.id) }))
+                  .filter(({ w }) => w.location?.id !== where.location?.id)
+                  .map(({ c, w }) => (
+                    <button
+                      key={c.id}
+                      type="button"
+                      disabled={!onPickLocation}
+                      onClick={() => onPickLocation?.(d, c.id)}
+                      className="h-2.5 w-2.5 shrink-0 rounded-full ring-2"
+                      style={{ background: c.color, ["--tw-ring-color" as string]: w.location?.color ?? "#999" }}
+                      title={`${c.name}: ${w.location?.name ?? "?"}`}
+                    />
+                  ))}
               </div>
               {list.slice(0, MAX_PER_CELL).map((e) => {
                 const color = eventColor(e, calById.get(e.calendar_id));

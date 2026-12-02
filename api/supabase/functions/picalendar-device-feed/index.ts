@@ -54,7 +54,7 @@ Deno.serve(async (req) => {
   // Where we are each day: explicit picks in the window, plus the default location.
   const [{ data: days }, { data: def }] = await Promise.all([
     db.from("day_locations")
-      .select("day, location:locations(name, color)")
+      .select("day, calendar_id, location:locations(name, color)")
       .gte("day", from.toISOString().slice(0, 10))
       .lte("day", to.toISOString().slice(0, 10))
       .order("day"),
@@ -64,7 +64,7 @@ Deno.serve(async (req) => {
   const locations = (days ?? []).map((d) => {
     // PostgREST returns the to-one embed as an object (typed loosely as an array).
     const l = (Array.isArray(d.location) ? d.location[0] : d.location) as Loc | null;
-    return { day: d.day as string, name: l?.name ?? null, color: l?.color ?? null };
+    return { day: d.day as string, calendar_id: (d.calendar_id as string | null) ?? null, name: l?.name ?? null, color: l?.color ?? null };
   });
 
   const { pair_code: _p, pair_expires_at: _e, user_id: _u, ...settings } = device;
@@ -75,6 +75,6 @@ Deno.serve(async (req) => {
     calendars: calendars ?? [],
     events,
     default_location: def ?? null, // { name, color } or null
-    locations, // [{ day: "YYYY-MM-DD", name, color }]
+    locations, // [{ day: "YYYY-MM-DD", calendar_id (null = everyone), name, color }]
   });
 });

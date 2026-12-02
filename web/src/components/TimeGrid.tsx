@@ -30,8 +30,8 @@ export default function TimeGrid({
   onCreate: (start: Date, allDay?: boolean, calendarId?: string) => void;
   /** When set, each day is split into one column per calendar (in this order). */
   lanes?: Calendar[];
-  whereOn: (d: Date) => DayWhere;
-  onPickLocation?: (d: Date) => void;
+  whereOn: (d: Date, calendarId?: string | null) => DayWhere;
+  onPickLocation?: (d: Date, calendarId?: string) => void;
 }) {
   const scroller = useRef<HTMLDivElement>(null);
   const [now, setNow] = useState(() => new Date());
@@ -88,16 +88,33 @@ export default function TimeGrid({
               </div>
               {lanes && lanes.length > 0 && (
                 <div className="flex border-t border-line">
-                  {lanes.map((c, li) => (
-                    <div
-                      key={c.id}
-                      className={`min-w-0 flex-1 truncate px-1 pb-0.5 pt-1 text-center text-[10px] font-medium ${li ? "border-l border-line" : ""}`}
-                      style={{ boxShadow: `inset 0 3px 0 ${c.color}` }}
-                      title={c.name}
-                    >
-                      {c.name}
-                    </div>
-                  ))}
+                  {lanes.map((c, li) => {
+                    const mine = whereOn(d, c.id);
+                    // Only show a person's location when it differs from the household's.
+                    const elsewhere = mine.location?.id !== whereOn(d).location?.id;
+                    return (
+                      <div
+                        key={c.id}
+                        className={`min-w-0 flex-1 px-1 pb-0.5 pt-1 text-center ${li ? "border-l border-line" : ""}`}
+                        style={{ boxShadow: `inset 0 3px 0 ${c.color}` }}
+                      >
+                        <button
+                          type="button"
+                          disabled={!onPickLocation}
+                          onClick={() => onPickLocation?.(d, c.id)}
+                          className="block w-full truncate text-[10px] font-medium enabled:hover:underline"
+                          title={onPickLocation ? `Set where ${c.name} will be` : c.name}
+                        >
+                          {c.name}
+                        </button>
+                        {elsewhere && (
+                          <div className="flex justify-center">
+                            <LocationChip compact where={mine} onClick={onPickLocation ? () => onPickLocation(d, c.id) : undefined} />
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
                 </div>
               )}
               {hasAllDay && (
