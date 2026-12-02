@@ -22,6 +22,10 @@ serve(async (req) => {
     if (e instanceof OpenAI.RateLimitError) throw new HttpError(429, "The assistant is busy. Try again in a moment.");
     if (e instanceof OpenAI.APIError) {
       console.error("openai error", e.status, e.message);
+      // Setup problems (bad key, model access, billing) are worth showing as-is.
+      if (e.status && [401, 403, 404].includes(e.status)) {
+        throw new HttpError(502, `OpenAI: ${e.message.replace(/^\d+\s*/, "")}`);
+      }
       throw new HttpError(502, "The assistant is unavailable right now.");
     }
     throw e;
