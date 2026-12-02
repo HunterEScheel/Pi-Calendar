@@ -65,9 +65,13 @@ export interface Location {
   color: string;
   is_default: boolean;
   sort_order: number;
+  address: string | null;
 }
 
-export const LOCATION_COLUMNS = "id, name, color, is_default, sort_order";
+export const LOCATION_COLUMNS = "id, name, color, is_default, sort_order, address";
+
+/** Map search link for an address (opens the phone's maps app on mobile). */
+export const mapsUrl = (address: string) => `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(address)}`;
 
 /** Every calendar an event belongs to, main calendar first. */
 export const calendarsOf = (e: Pick<CalEvent, "calendar_id" | "also_calendar_ids">) => [e.calendar_id, ...(e.also_calendar_ids ?? [])];

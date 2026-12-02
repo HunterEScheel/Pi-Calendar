@@ -21,6 +21,7 @@ export default function LocationChip({
   if (!loc && !onClick) return null;
   const away = Boolean(loc && !where.isDefault);
   const label = loc ? loc.name : "Set location";
+  const tip = (away ? `Away: ${label}` : label) + (loc?.address ? `\n${loc.address}` : "");
   const cls = `inline-flex max-w-full items-center gap-1 truncate rounded-full ${compact ? "px-1.5 text-[10px] leading-4" : "px-2 py-0.5 text-[11px]"} ${
     away ? "font-medium" : "text-muted"
   } ${onClick ? "cursor-pointer hover:brightness-110" : "cursor-default"}`;
@@ -32,10 +33,10 @@ export default function LocationChip({
     </>
   );
   return onClick ? (
-    <button type="button" className={cls} style={style} onClick={onClick} title={away ? `Away: ${label}` : label}>
+    <button type="button" className={cls} style={style} onClick={onClick} title={tip}>
       {content}
     </button>
   ) : (
-    <span className={cls} style={style} title={away ? `Away: ${label}` : label}>{content}</span>
+    <span className={cls} style={style} title={tip}>{content}</span>
   );
 }

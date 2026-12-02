@@ -3,9 +3,9 @@ import { groupTrips } from "./trips";
 import { commonWhere, resolveWhere } from "./where";
 import type { Location } from "./types";
 
-const home: Location = { id: "h", name: "Home", color: "#000000", is_default: true, sort_order: 0 };
-const abd: Location = { id: "a", name: "Aberdeen", color: "#f59e0b", is_default: false, sort_order: 1 };
-const sf: Location = { id: "s", name: "Sioux Falls", color: "#8e24aa", is_default: false, sort_order: 2 };
+const home: Location = { id: "h", name: "Home", color: "#000000", is_default: true, sort_order: 0, address: null };
+const abd: Location = { id: "a", name: "Aberdeen", color: "#f59e0b", is_default: false, sort_order: 1, address: "123 Main St, Aberdeen, SD" };
+const sf: Location = { id: "s", name: "Sioux Falls", color: "#8e24aa", is_default: false, sort_order: 2, address: null };
 const byId = new Map([home, abd, sf].map((l) => [l.id, l]));
 
 test("per-person trips; identical trips merge across people", () => {

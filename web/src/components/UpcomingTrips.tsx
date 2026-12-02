@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { supabase } from "@/lib/supabase";
-import type { Calendar, Location } from "@/lib/types";
+import { mapsUrl, type Calendar, type Location } from "@/lib/types";
 import type { DayPick, DayWhere } from "@/lib/where";
 import { addDays, parseDate, toDateString } from "@/lib/time";
 import { groupTrips, type Trip } from "@/lib/trips";
@@ -58,6 +58,7 @@ export default function UpcomingTrips({
           <>
             <span className="h-2.5 w-2.5 rounded-full" style={{ background: here.color }} />
             {summary.isDefault ? "⌂" : "✈"} {here.name}
+            {here.address && <MapLink address={here.address} />}
           </>
         ) : summary.mixed ? (
           <span>↔ Split up today</span>
@@ -75,6 +76,7 @@ export default function UpcomingTrips({
               <span style={{ color: w.isDefault ? undefined : w.location?.color }}>
                 {w.isDefault ? "⌂" : "✈"} {w.location?.name ?? "?"}
               </span>
+              {w.location?.address && <MapLink address={w.location.address} />}
             </div>
           );
         })}
@@ -94,11 +96,32 @@ export default function UpcomingTrips({
                 </span>
                 <span className="shrink-0 text-xs text-muted">{fmtRange(t.first, t.last)}</span>
               </button>
+              {t.location.address && (
+                <div className="truncate pl-5 text-[11px] text-muted">
+                  <a href={mapsUrl(t.location.address)} target="_blank" rel="noreferrer" className="hover:text-accent hover:underline" title="Open in maps">
+                    {t.location.address}
+                  </a>
+                </div>
+              )}
             </li>
           ))}
         </ul>
       )}
       {visibleTrips.length === 0 && here && <p className="mt-1 text-xs text-muted">No trips planned.</p>}
     </div>
+  );
+}
+
+function MapLink({ address }: { address: string }) {
+  return (
+    <a
+      href={mapsUrl(address)}
+      target="_blank"
+      rel="noreferrer"
+      className="ml-auto shrink-0 text-xs font-normal text-accent hover:underline"
+      title={address}
+    >
+      Map
+    </a>
   );
 }

@@ -589,6 +589,12 @@ on conflict (day, calendar_id) do nothing;
 delete from picalendar.day_locations where calendar_id is null;
 
 -- ---------------------------------------------------------------------------
+-- Locations can have a street address (shown with a map link).
+-- ---------------------------------------------------------------------------
+alter table picalendar.locations add column if not exists address text
+  check (address is null or length(address) <= 300);
+
+-- ---------------------------------------------------------------------------
 -- First admin: sign in to the website once (that creates your row), then run:
 --   update picalendar.users set is_approved = true, is_admin = true where email = 'you@example.com';
 -- After that, approve everyone else from the website (Settings -> People).

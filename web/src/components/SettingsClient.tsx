@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { supabase, callFunction } from "@/lib/supabase";
-import { CALENDAR_COLUMNS, LOCATION_COLUMNS, PALETTE, type Calendar, type Device, type Location } from "@/lib/types";
+import { CALENDAR_COLUMNS, LOCATION_COLUMNS, PALETTE, mapsUrl, type Calendar, type Device, type Location } from "@/lib/types";
 import { localTimeZone } from "@/lib/time";
 import type { Profile } from "@/lib/auth";
 
@@ -270,26 +270,45 @@ function LocationsSection() {
     <section className="rounded-2xl border border-line bg-panel p-4">
       <h2 className="font-semibold">Locations</h2>
       <p className="mb-3 text-sm text-muted">
-        Places you spend time. Days you haven&apos;t set use the <b>default</b> (usually Home). Set where you&apos;ll be by
+        Places you spend time, with an optional address for a map link. Days you haven&apos;t set use the <b>default</b> (usually Home). Set where you&apos;ll be by
         clicking a day&apos;s location on the calendar.
       </p>
       {error && <p className="mb-2 rounded-lg bg-red-500/10 p-2 text-sm text-red-600">{error}</p>}
       <div className="divide-y divide-line">
         {list.map((l) => (
-          <div key={l.id} className="flex flex-wrap items-center gap-3 py-2.5">
+          <div key={l.id} className="flex flex-wrap items-center gap-3 py-2">
             <label className="relative h-5 w-5 shrink-0 cursor-pointer overflow-hidden rounded-full" style={{ background: l.color }} title="Change color">
               <input type="color" className="absolute inset-0 !h-full !w-full cursor-pointer !border-0 !p-0 opacity-0"
                 value={l.color} onChange={(e) => update(l, { color: e.target.value })} />
             </label>
-            <input
-              className="!w-auto min-w-0 flex-1 !border-transparent !bg-transparent hover:!border-line focus:!border-line"
-              defaultValue={l.name}
-              maxLength={120}
-              onBlur={(e) => {
-                const v = e.target.value.trim();
-                if (v && v !== l.name) update(l, { name: v });
-              }}
-            />
+            <div className="min-w-0 flex-1">
+              <input
+                className="!border-transparent !bg-transparent font-medium hover:!border-line focus:!border-line"
+                defaultValue={l.name}
+                maxLength={120}
+                onBlur={(e) => {
+                  const v = e.target.value.trim();
+                  if (v && v !== l.name) update(l, { name: v });
+                }}
+              />
+              <div className="flex items-center gap-1">
+                <input
+                  className="!border-transparent !bg-transparent !py-0.5 text-xs text-muted hover:!border-line focus:!border-line"
+                  defaultValue={l.address ?? ""}
+                  placeholder="Add address…"
+                  maxLength={300}
+                  onBlur={(e) => {
+                    const v = e.target.value.trim() || null;
+                    if (v !== (l.address ?? null)) update(l, { address: v });
+                  }}
+                />
+                {l.address && (
+                  <a href={mapsUrl(l.address)} target="_blank" rel="noreferrer" className="shrink-0 text-xs text-accent hover:underline">
+                    Map
+                  </a>
+                )}
+              </div>
+            </div>
             {l.is_default ? (
               <span className="rounded-full bg-accent px-3 py-1 text-xs font-medium text-white">⌂ Default</span>
             ) : (

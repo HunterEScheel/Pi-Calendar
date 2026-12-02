@@ -140,6 +140,7 @@ export default function LocationModal({
               <button
                 key={l.id}
                 onClick={() => setLocationId(l.id)}
+                title={l.address ?? undefined}
                 className={`flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-sm ${on ? "font-medium" : "border-line"}`}
                 style={on ? { borderColor: l.color, background: `${l.color}26` } : undefined}
               >

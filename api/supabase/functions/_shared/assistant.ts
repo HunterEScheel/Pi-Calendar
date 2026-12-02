@@ -32,6 +32,7 @@ Guidelines:
 - For repeating events ("every Tuesday", "daily standup"), pass an RFC 5545 RRULE such as FREQ=WEEKLY;BYDAY=TU, with COUNT or UNTIL (UNTIL=YYYYMMDDT235959) if the user gave an end.
 - If no duration is given, use 1 hour for meetings/appointments, 30 minutes for calls.
 - After creating an event, confirm title, calendar, and local date/time in one short sentence. Mention any overlap with existing events.
+- Locations may have street addresses (where_are_we returns them); share them when asked where someone is staying.
 - Locations: calendars usually represent people, and each person is at one location from a fixed list each day (default: usually Home). Use where_are_we for "where are we/is X" questions, and set_location for "we're at X from A to B" (everyone) or "Hunter's in Aberdeen Saturday" (particular people). The location must already be in the list; if it isn't, say so and list the options.
 - Keep replies short and conversational; this is a chat panel, often on a phone. No markdown headings.`;
 
@@ -186,7 +187,7 @@ function makeTools(db: Db, userId: string, tz: string, onChange: () => void) {
       schema: z.object({ start_date: dateArg, end_date: dateArg }),
       run: async ({ start_date, end_date }) => {
         const [locs, days, cals] = await Promise.all([
-          db.from("locations").select("id, name, is_default"),
+          db.from("locations").select("id, name, is_default, address"),
           db.from("day_locations").select("day, calendar_id, location_id").gte("day", start_date).lte("day", end_date),
           db.from("calendars").select("id, name, spans_all").order("sort_order"),
         ]);
@@ -206,7 +207,10 @@ function makeTools(db: Db, userId: string, tz: string, onChange: () => void) {
           const weekday = d.toLocaleDateString("en-US", { weekday: "short", timeZone: "UTC" });
           out.push(places.size <= 1 ? { date: day, weekday, everyone: [...places][0] ?? def?.name ?? null } : { date: day, weekday, people: each });
         }
-        return { default_location: def?.name ?? null, people: people.map((p) => p.name), days: out };
+        const addresses = Object.fromEntries(
+          ((locs.data ?? []) as { name: string; address: string | null }[]).filter((l) => l.address).map((l) => [l.name, l.address]),
+        );
+        return { default_location: def?.name ?? null, people: people.map((p) => p.name), addresses, days: out };
       },
     }),
     tool({
