@@ -8,7 +8,8 @@ import { describeRRule } from "@shared/rrule-text.ts";
 export interface Draft {
   id?: string;
   seriesId?: string | null;
-  calendarId: string;
+  calendarId: string; // main calendar (sets the color)
+  alsoCalendarIds?: string[]; // other calendars it belongs to
   title: string;
   allDay: boolean;
   start: Date;
@@ -68,6 +69,7 @@ export default function EventModal({
       id: event.id,
       seriesId: event.series_id,
       calendarId: event.calendar_id,
+      alsoCalendarIds: event.also_calendar_ids ?? [],
       title: event.title,
       allDay: event.all_day,
       start,
@@ -93,6 +95,7 @@ export default function EventModal({
     setError(null);
     const body = {
       calendarId: draft.calendarId,
+      alsoCalendarIds: draft.alsoCalendarIds ?? [],
       title: draft.title.trim(),
       allDay: draft.allDay,
       start: draft.allDay ? toDateString(draft.start) : draft.start.toISOString(),
@@ -153,7 +156,13 @@ export default function EventModal({
                 <h2 className={`text-lg font-semibold ${event.completed_at ? "line-through opacity-60" : ""}`}>{event.title}</h2>
                 <p className="text-sm text-muted">{describeWhen(event)}</p>
                 {seriesRule && <p className="text-sm text-muted">↻ {describeRRule(seriesRule)}{event.is_exception ? " (this one edited)" : ""}</p>}
-                {cal && <p className="text-sm text-muted">{cal.name}</p>}
+                {cal && (
+                  <p className="text-sm text-muted">
+                    {[cal, ...(event.also_calendar_ids ?? []).map((id) => calendars.find((c) => c.id === id)).filter(Boolean)]
+                      .map((c) => c!.name)
+                      .join(" · ")}
+                  </p>
+                )}
               </div>
             </div>
 
@@ -287,10 +296,13 @@ function EditForm({ draft, setDraft, calendars }: { draft: Draft; setDraft: (d: 
       <Field label="Repeat">
         <RecurrencePicker value={draft.rrule} start={draft.start} onChange={(rrule) => set({ rrule })} />
       </Field>
-      <Field label="Calendar">
-        <select value={draft.calendarId} onChange={(e) => set({ calendarId: e.target.value })}>
-          {calendars.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-        </select>
+      <Field label="Calendars">
+        <CalendarPicker
+          calendars={calendars}
+          main={draft.calendarId}
+          also={draft.alsoCalendarIds ?? []}
+          onChange={(main, also) => set({ calendarId: main, alsoCalendarIds: also })}
+        />
       </Field>
       <Field label="Location">
         <input value={draft.location} onChange={(e) => set({ location: e.target.value })} placeholder="Add location" />
@@ -333,4 +345,67 @@ function describeWhen(e: CalEvent) {
 
 function stripHtml(s: string) {
   return s.replace(/<br\s*\/?>/gi, "\n").replace(/<[^>]+>/g, "").replace(/&nbsp;/g, " ").replace(/&amp;/g, "&");
+}
+
+/**
+ * Tap calendars to tie the event to them. The first one picked is the main
+ * calendar (sets the color); tap a selected chip again to remove it.
+ */
+function CalendarPicker({
+  calendars,
+  main,
+  also,
+  onChange,
+}: {
+  calendars: Calendar[];
+  main: string;
+  also: string[];
+  onChange: (main: string, also: string[]) => void;
+}) {
+  const selected = [main, ...also];
+  const toggle = (id: string) => {
+    if (!selected.includes(id)) return onChange(main, [...also, id]);
+    if (selected.length === 1) return; // always keep at least one
+    const rest = selected.filter((x) => x !== id);
+    onChange(rest[0], rest.slice(1));
+  };
+  const makeMain = (id: string) => selected.includes(id) && onChange(id, selected.filter((x) => x !== id));
+  return (
+    <div>
+      <div className="flex flex-wrap gap-1.5">
+        {calendars.map((c) => {
+          const on = selected.includes(c.id);
+          const isMain = c.id === main;
+          return (
+            <button
+              key={c.id}
+              type="button"
+              onClick={() => toggle(c.id)}
+              onContextMenu={(e) => {
+                e.preventDefault();
+                makeMain(c.id);
+              }}
+              className={`flex items-center gap-1.5 rounded-full border px-3 py-1 text-sm ${on ? "font-medium" : "border-line text-muted"}`}
+              style={on ? { borderColor: c.color, background: `${c.color}22` } : undefined}
+              aria-pressed={on}
+            >
+              <span className="h-2.5 w-2.5 rounded-full" style={{ background: c.color }} />
+              {c.name}
+              {on && isMain && selected.length > 1 && <span className="text-[10px] uppercase text-muted">main</span>}
+            </button>
+          );
+        })}
+      </div>
+      {selected.length > 1 && (
+        <div className="mt-1 flex items-center gap-2 text-xs text-muted">
+          Color from
+          <select className="!w-auto !py-0.5 text-xs" value={main} onChange={(e) => makeMain(e.target.value)}>
+            {selected.map((id) => (
+              <option key={id} value={id}>{calendars.find((c) => c.id === id)?.name ?? "?"}</option>
+            ))}
+          </select>
+        </div>
+      )}
+    </div>
+  );
 }

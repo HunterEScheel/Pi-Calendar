@@ -27,6 +27,12 @@ class Event:
     completed: bool = False
     has_video: bool = False
     free: bool = False
+    also_calendar_ids: tuple[str, ...] = ()  # other calendars it belongs to
+
+    @property
+    def calendar_ids(self) -> list[str]:
+        """Every calendar the event belongs to, main calendar first."""
+        return [self.calendar_id, *self.also_calendar_ids]
 
 
 @dataclass
@@ -88,9 +94,12 @@ def parse_feed(feed: dict) -> Snapshot:
     cal_by_id = {c.id: c for c in cals}
     events = []
     for e in feed.get("events", []):
-        cal = cal_by_id.get(e["calendar_id"])
-        if not cal:
+        # Only calendars shown on the Pi count; the first shown one acts as the main calendar.
+        shown = [c for c in [e["calendar_id"], *(e.get("also_calendar_ids") or [])] if c in cal_by_id]
+        shown = list(dict.fromkeys(shown))
+        if not shown:
             continue
+        cal = cal_by_id[shown[0]]
         if e.get("all_day") and e.get("start_date"):
             start = datetime.combine(date.fromisoformat(e["start_date"]), time(), tz)
             end = datetime.combine(date.fromisoformat(e["end_date"]), time(), tz)
@@ -100,6 +109,7 @@ def parse_feed(feed: dict) -> Snapshot:
         events.append(Event(
             id=e["id"],
             calendar_id=cal.id,
+            also_calendar_ids=tuple(shown[1:]),
             title=e.get("title") or "(No title)",
             start=start,
             end=max(end, start),

@@ -7,6 +7,8 @@ import { formatWall, parseWall, utcToWall } from "./tz.ts";
 
 export interface EventInput {
   calendarId: string;
+  /** Other calendars this event also belongs to (the event spans their columns). */
+  alsoCalendarIds?: string[];
   title: string;
   allDay: boolean;
   /** Timed: ISO instant. All-day: YYYY-MM-DD. */
@@ -24,10 +26,16 @@ export interface EventInput {
 
 export type Scope = "this" | "all";
 
+/** Extra calendars, de-duplicated and never including the main calendar. */
+function alsoIds(input: Pick<EventInput, "calendarId" | "alsoCalendarIds">): string[] {
+  return [...new Set((input.alsoCalendarIds ?? []).filter((id) => id !== input.calendarId))];
+}
+
 interface SeriesRow {
   id: string;
   user_id: string;
   calendar_id: string;
+  also_calendar_ids: string[];
   title: string;
   description: string | null;
   location: string | null;
@@ -45,7 +53,7 @@ interface SeriesRow {
 }
 
 const SERIES_COLS =
-  "id, user_id, calendar_id, title, description, location, conference_url, color, transparency, all_day, rrule, dtstart_local, time_zone, duration_minutes, duration_days, exdates, materialized_until";
+  "id, user_id, calendar_id, also_calendar_ids, title, description, location, conference_url, color, transparency, all_day, rrule, dtstart_local, time_zone, duration_minutes, duration_days, exdates, materialized_until";
 
 function check<T>(res: { data: T; error: { message: string } | null }): NonNullable<T> {
   if (res.error) throw new Error(res.error.message);
@@ -109,6 +117,7 @@ export async function materialize(db: Db, s: SeriesRow, mode: "replace" | "appen
     .map((o) => ({
       user_id: s.user_id,
       calendar_id: s.calendar_id,
+      also_calendar_ids: s.also_calendar_ids ?? [],
       series_id: s.id,
       original_start: o.originalStart,
       is_exception: false,
@@ -161,6 +170,7 @@ async function createSeries(db: Db, userId: string, input: EventInput) {
   const row = check(await db.from("event_series").insert({
     user_id: userId,
     calendar_id: input.calendarId,
+    also_calendar_ids: alsoIds(input),
     title: input.title,
     description: input.description ?? null,
     location: input.location ?? null,
@@ -178,6 +188,7 @@ export async function createEvent(db: Db, userId: string, input: EventInput): Pr
   const row = check(await db.from("events").insert({
     user_id: userId,
     calendar_id: input.calendarId,
+    also_calendar_ids: alsoIds(input),
     title: input.title,
     description: input.description ?? null,
     location: input.location ?? null,
@@ -204,6 +215,7 @@ export async function updateEvent(db: Db, id: string, input: EventInput, scope: 
   const ev = await loadEvent(db, id);
   const fields = {
     calendar_id: input.calendarId,
+    also_calendar_ids: alsoIds(input),
     title: input.title,
     description: input.description ?? null,
     location: input.location ?? null,
@@ -264,10 +276,10 @@ export async function updateEvent(db: Db, id: string, input: EventInput, scope: 
     ...(timingChanged ? { exdates: [] } : {}),
   }).eq("id", s.id).select(SERIES_COLS).single()) as SeriesRow;
 
-  // Keep exceptions on the same calendar as their series.
-  if (s.calendar_id !== input.calendarId) {
-    check(await db.from("events").update({ calendar_id: input.calendarId }).eq("series_id", s.id));
-  }
+  // Keep exceptions on the same calendars as their series.
+  check(await db.from("events")
+    .update({ calendar_id: input.calendarId, also_calendar_ids: alsoIds(input) })
+    .eq("series_id", s.id).eq("is_exception", true));
   await materialize(db, updated, "replace");
   return ev.id;
 }

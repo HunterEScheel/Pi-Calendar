@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { supabase } from "@/lib/supabase";
-import { CALENDAR_COLUMNS, EVENT_COLUMNS, type CalEvent, type Calendar } from "@/lib/types";
+import { CALENDAR_COLUMNS, EVENT_COLUMNS, calendarsOf, type CalEvent, type Calendar } from "@/lib/types";
 import { VIEWS, addDays, fmtRangeTitle, parseDate, startOfDay, stepAnchor, toDateString, viewRange, type View } from "@/lib/time";
 import TimeGrid from "./TimeGrid";
 import MonthGrid from "./MonthGrid";
@@ -79,7 +79,8 @@ export default function CalendarApp({
   }, []);
   const webCalendars = useMemo(() => calendars.filter((c) => c.show_on_web), [calendars]);
   const visibleIds = useMemo(() => new Set(webCalendars.filter((c) => !hidden.has(c.id)).map((c) => c.id)), [webCalendars, hidden]);
-  const visibleEvents = useMemo(() => events.filter((e) => visibleIds.has(e.calendar_id)), [events, visibleIds]);
+  // Shown if any of its calendars is visible.
+  const visibleEvents = useMemo(() => events.filter((e) => calendarsOf(e).some((id) => visibleIds.has(id))), [events, visibleIds]);
 
   const loadCalendars = useCallback(async () => {
     const { data } = await supabase.from("calendars").select(CALENDAR_COLUMNS).order("sort_order").order("name");

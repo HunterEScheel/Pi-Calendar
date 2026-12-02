@@ -2,6 +2,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { CalEvent, Calendar } from "@/lib/types";
 import { addDays, eventBounds, fmtTime, sameDay } from "@/lib/time";
 import { layoutOverlaps } from "@/lib/layout";
+import { placeInLanes } from "@/lib/lanes";
+import { calendarsOf } from "@/lib/types";
 import type { DayWhere } from "@/lib/locations";
 import LocationChip from "./LocationChip";
 
@@ -132,18 +134,20 @@ export default function TimeGrid({
             const laneIds = lanes && lanes.length ? lanes.map((c) => c.id) : [null];
             const L = laneIds.length;
             const laned = L > 1 || laneIds[0] !== null;
-            const spans = (x: { e: CalEvent }) => laned && Boolean(calById.get(x.e.calendar_id)?.spans_all);
-            const layout = (items: typeof timedByDay[number]) =>
-              layoutOverlaps(items, (x) => ({ start: x.s, end: x.en }), (a, b) => order(a.e) - order(b.e));
-            // "Spans all columns" calendars (e.g. Everyone) are laid out across the whole
-            // day and drawn underneath; each calendar's own events sit in its lane on top.
-            const placed = [
-              ...layout(timedByDay[i].filter(spans)).map((p) => ({ ...p, lane: 0, span: true })),
-              ...laneIds.flatMap((lid, li) =>
-                layout(timedByDay[i].filter((x) => !spans(x) && (lid === null || x.e.calendar_id === lid)))
-                  .map((p) => ({ ...p, lane: li, span: false })),
-              ),
-            ];
+            const spanning = new Set([...calById.values()].filter((c) => c.spans_all).map((c) => c.id));
+            // Multi-calendar events (and "All columns" calendars like Everyone) span their
+            // calendars' columns and are drawn underneath; single-calendar events sit on top.
+            const placed = laned
+              ? placeInLanes(
+                  timedByDay[i],
+                  laneIds as string[],
+                  (x) => calendarsOf(x.e),
+                  spanning,
+                  (x) => ({ start: x.s, end: x.en }),
+                  (a, b) => order(a.e) - order(b.e),
+                )
+              : layoutOverlaps(timedByDay[i], (x) => ({ start: x.s, end: x.en }), (a, b) => order(a.e) - order(b.e))
+                  .map((p) => ({ item: p.item, x0: p.col / p.cols, x1: (p.col + 1) / p.cols, under: false }));
             const dayStart = d.getTime();
             return (
               <div
@@ -169,30 +173,30 @@ export default function TimeGrid({
                       style={{ left: `${((li + 1) / L) * 100}%` }}
                     />
                   ))}
-                {placed.map(({ item: { e, s, en }, col, cols, lane, span }) => {
-                  const lanesWide = span ? 1 : L;
+                {placed.map(({ item: { e, s, en }, x0, x1, under }) => {
                   const top = ((s - dayStart) / 3600_000) * HOUR_PX;
                   const height = Math.max(((en - s) / 3600_000) * HOUR_PX - 2, 18);
                   const color = eventColor(e, calById.get(e.calendar_id));
                   const short = height < 36;
                   return (
                     <button
-                      key={e.id}
+                      key={`${e.id}-${x0}`}
                       onClick={() => onSelect(e)}
                       className={`absolute overflow-hidden rounded-md border border-white/40 px-1.5 py-0.5 text-left text-xs leading-tight text-white shadow-sm hover:z-10 hover:brightness-110 ${e.completed_at ? "opacity-55" : ""} ${e.transparency === "transparent" ? "bg-stripes" : ""}`}
                       style={{
                         top,
                         height,
-                        left: `calc(${((lane + col / cols) / lanesWide) * 100}% + 1px)`,
-                        width: `calc(${100 / (cols * lanesWide)}% - 3px)`,
-                        zIndex: span ? 1 : 2,
-                        ...(span ? { opacity: e.completed_at ? 0.4 : 0.85 } : { boxShadow: "0 0 0 1px var(--panel)" }),
+                        left: `calc(${x0 * 100}% + 1px)`,
+                        width: `calc(${(x1 - x0) * 100}% - 3px)`,
+                        zIndex: under ? 1 : 2,
+                        ...(under ? { opacity: e.completed_at ? 0.4 : 0.85 } : { boxShadow: "0 0 0 1px var(--panel)" }),
                         background: color,
                       }}
                       title={e.title}
                     >
                       <div className={`truncate font-medium ${e.completed_at ? "line-through" : ""}`}>
                         {e.completed_at && "✓ "}
+                        <CalendarDots e={e} calById={calById} />
                         {e.title}
                         {short && <span className="font-normal opacity-90">, {fmtTime(new Date(e.start_at))}</span>}
                       </div>
@@ -219,5 +223,18 @@ export default function TimeGrid({
         </div>
       </div>
     </div>
+  );
+}
+
+/** Small color dots for an event's extra calendars (its main calendar is the block color). */
+export function CalendarDots({ e, calById }: { e: CalEvent; calById: Map<string, Calendar> }) {
+  const extra = (e.also_calendar_ids ?? []).map((id) => calById.get(id)).filter((c): c is Calendar => Boolean(c));
+  if (!extra.length) return null;
+  return (
+    <span className="mr-1 inline-flex gap-0.5 align-middle">
+      {extra.map((c) => (
+        <span key={c.id} className="inline-block h-2 w-2 rounded-full border border-white/70" style={{ background: c.color }} title={c.name} />
+      ))}
+    </span>
   );
 }

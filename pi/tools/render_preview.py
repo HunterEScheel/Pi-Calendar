@@ -36,6 +36,8 @@ def sample_feed(now_utc: datetime) -> dict:
         ("family", "Movie night", 2, (20, 0), (22, 30), {}),
         ("everyone", "Family dinner", 0, (17, 30), (19, 0), {}),
         ("everyone", "Zoo trip", 1, (9, 0), (12, 0), {}),
+        ("family", "Parent-teacher", 0, (13, 0), (14, 0), {"also_calendar_ids": ["fitness"]}),
+        ("work", "Team lunch", 1, (12, 0), (13, 0), {"also_calendar_ids": ["family"]}),
     ]
     events = [{
         "id": f"e{i}", "calendar_id": c, "title": t, "all_day": False,

@@ -7,6 +7,7 @@ import { createEvent, deleteEvent, updateEvent } from "../_shared/events.ts";
 
 const input = z.object({
   calendarId: z.string().uuid(),
+  alsoCalendarIds: z.array(z.string().uuid()).max(50).optional(),
   title: z.string().trim().min(1).max(1024),
   allDay: z.boolean(),
   start: z.string().min(10),

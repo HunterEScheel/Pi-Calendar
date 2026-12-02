@@ -28,6 +28,7 @@ Guidelines:
 - Resolve relative dates ("tomorrow", "Friday at 3") against the current local time and time zone given below. Pass times to tools as ISO 8601 with the user's UTC offset.
 - To answer "am I busy/free", call check_availability for the exact window. Events that show as "free" don't count as busy. Name the conflicting events.
 - Before creating an event, make sure you know which calendar it goes on. If the user named one, match it to list_calendars (case-insensitive, partial names are fine). If they did not and there is more than one calendar, use the first one listed and say so.
+- An event can belong to several calendars (e.g. one per family member). If the user says it's for several people/calendars, pass the first as calendar_id and the rest as also_calendar_ids.
 - For repeating events ("every Tuesday", "daily standup"), pass an RFC 5545 RRULE such as FREQ=WEEKLY;BYDAY=TU, with COUNT or UNTIL (UNTIL=YYYYMMDDT235959) if the user gave an end.
 - If no duration is given, use 1 hour for meetings/appointments, 30 minutes for calls.
 - After creating an event, confirm title, calendar, and local date/time in one short sentence. Mention any overlap with existing events.
@@ -66,7 +67,7 @@ function makeTools(db: Db, userId: string, tz: string, onChange: () => void) {
   const eventsBetween = async (start: string, end: string) => {
     const cals = await calendarsById();
     const { data, error } = await db.from("events")
-      .select("id, calendar_id, series_id, title, location, all_day, start_at, end_at, start_date, transparency, completed_at")
+      .select("id, calendar_id, also_calendar_ids, series_id, title, location, all_day, start_at, end_at, start_date, transparency, completed_at")
       .lt("start_at", new Date(end).toISOString())
       .gt("end_at", new Date(start).toISOString())
       .order("start_at")
@@ -78,6 +79,7 @@ function makeTools(db: Db, userId: string, tz: string, onChange: () => void) {
         id: e.id,
         title: e.title,
         calendar: cal ? cal.name : "unknown",
+        also_on: (e.also_calendar_ids ?? []).map((id: string) => cals.get(id)?.name).filter(Boolean),
         repeats: Boolean(e.series_id),
         start: fmtLocal(e.start_at, tz, e.all_day, e.start_date),
         end: e.all_day ? undefined : fmtLocal(e.end_at, tz, false),
@@ -127,7 +129,8 @@ function makeTools(db: Db, userId: string, tz: string, onChange: () => void) {
       name: "create_event",
       description: "Create an event (optionally repeating) on a specific calendar. Use list_calendars first to get the calendar id.",
       schema: z.object({
-        calendar_id: z.string().describe("Calendar id from list_calendars"),
+        calendar_id: z.string().describe("Main calendar id from list_calendars (sets the color)"),
+        also_calendar_ids: z.array(z.string()).optional().describe("Other calendar ids this event also belongs to, e.g. everyone involved"),
         title: z.string(),
         all_day: z.boolean().optional().describe("Defaults to false"),
         start: z.string().describe("Timed: ISO 8601 with offset. All-day: YYYY-MM-DD"),
@@ -141,6 +144,7 @@ function makeTools(db: Db, userId: string, tz: string, onChange: () => void) {
         if (rrule) describeRRule(rrule); // throws early on garbage
         const id = await createEvent(db, userId, {
           calendarId: input.calendar_id,
+          alsoCalendarIds: input.also_calendar_ids,
           rrule: rrule || null,
           title: input.title,
           allDay: input.all_day ?? false,

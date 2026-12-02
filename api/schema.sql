@@ -508,6 +508,30 @@ order by u.created_at
 limit 1;
 
 -- ---------------------------------------------------------------------------
+-- Events on several calendars: calendar_id is the main one (color, ownership);
+-- also_calendar_ids lists the others. In per-calendar column views the event
+-- spans all of its calendars' columns.
+-- ---------------------------------------------------------------------------
+alter table picalendar.events add column if not exists also_calendar_ids uuid[] not null default '{}';
+alter table picalendar.event_series add column if not exists also_calendar_ids uuid[] not null default '{}';
+create index if not exists events_also_calendars_idx on picalendar.events using gin (also_calendar_ids);
+
+-- Arrays can't have foreign keys: drop a deleted calendar from every list.
+create or replace function picalendar.forget_deleted_calendar()
+returns trigger language plpgsql security definer set search_path = '' as $$
+begin
+  update picalendar.events set also_calendar_ids = array_remove(also_calendar_ids, old.id)
+   where also_calendar_ids @> array[old.id];
+  update picalendar.event_series set also_calendar_ids = array_remove(also_calendar_ids, old.id)
+   where also_calendar_ids @> array[old.id];
+  return old;
+end $$;
+revoke execute on function picalendar.forget_deleted_calendar() from public, anon, authenticated;
+drop trigger if exists calendars_forget_deleted on picalendar.calendars;
+create trigger calendars_forget_deleted before delete on picalendar.calendars
+  for each row execute function picalendar.forget_deleted_calendar();
+
+-- ---------------------------------------------------------------------------
 -- First admin: sign in to the website once (that creates your row), then run:
 --   update picalendar.users set is_approved = true, is_admin = true where email = 'you@example.com';
 -- After that, approve everyone else from the website (Settings -> People).

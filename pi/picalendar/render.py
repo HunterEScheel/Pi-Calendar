@@ -149,6 +149,7 @@ class Renderer:
         sc.fill(BG)
         st = snap.settings
         cal_by_id = {c.id: c for c in snap.calendars}
+        self._cal_colors = {c.id: c.color for c in snap.calendars}
 
         top_h = self.px(44)
         foot_h = self.px(22)
@@ -317,6 +318,14 @@ class Renderer:
         else:
             pygame.draw.rect(sc, rgb, r, border_radius=self.px(3))
             pygame.draw.rect(sc, mix(rgb, (0, 0, 0), 0.35), (r.x, r.y, self.px(3), r.h))
+        # Dots in the top-right corner for the event's other calendars.
+        dot_r = self.px(3)
+        for k, cid in enumerate(e.also_calendar_ids):
+            color = getattr(self, "_cal_colors", {}).get(cid)
+            if color and w > self.px(30):
+                cx = r.right - self.px(5) - k * (dot_r * 2 + self.px(2))
+                pygame.draw.circle(sc, (255, 255, 255), (cx, r.y + self.px(5)), dot_r + 1)
+                pygame.draw.circle(sc, hex_rgb(color), (cx, r.y + self.px(5)), dot_r)
         if b.clipped_top:
             pygame.draw.polygon(sc, fg, [(r.centerx - 3, r.y + 4), (r.centerx + 3, r.y + 4), (r.centerx, r.y + 1)])
 

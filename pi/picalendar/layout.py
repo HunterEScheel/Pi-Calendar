@@ -75,12 +75,28 @@ class DayLayout:
     hidden_after: int
 
 
+def lane_runs(calendar_ids: list[str], lanes: list[str | None], spanning) -> list[tuple[int, int]]:
+    """Contiguous (start, length) lane runs an event covers; spanning calendars cover all lanes."""
+    if any(c in spanning for c in calendar_ids):
+        return [(0, len(lanes))]
+    idx = sorted({lanes.index(c) for c in calendar_ids if c in lanes})
+    if not idx:
+        return [(0, len(lanes))]
+    runs: list[list[int]] = []
+    for i in idx:
+        if runs and runs[-1][0] + runs[-1][1] == i:
+            runs[-1][1] += 1
+        else:
+            runs.append([i, 1])
+    return [(a, b) for a, b in runs]
+
+
 def lanes_for(calendars: list[Calendar], events: list[Event], group_mode: str) -> list[str | None]:
     """Lane ids: one per calendar that has timed events in the window ("lanes"), or one shared lane.
     Calendars that span all columns never get a lane of their own."""
     if group_mode != "lanes":
         return [None]
-    used = {e.calendar_id for e in events if not e.all_day}
+    used = {cid for e in events if not e.all_day for cid in e.calendar_ids}
     lanes = [c.id for c in calendars if c.id in used and not c.spans_all]
     return lanes or [None]
 
@@ -110,29 +126,37 @@ def layout_day(day: datetime, events: list[Event], lanes: list[str | None], orde
     lane_index = {lid: i for i, lid in enumerate(lanes)}
     blocks: list[Block] = []
     laned = lanes != [None]
-    is_span = (lambda e: e.calendar_id in spanning) if laned else (lambda e: False)
-    # Spanning calendars first (drawn underneath, full width), then each lane on top.
-    groups: list[tuple[float, float, list[Event]]] = [(0.0, 1.0, [e for e in timed if is_span(e)])]
-    for lid in lanes:
-        li = lane_index[lid]
-        groups.append((li * lane_w, lane_w,
-                       [e for e in timed if not is_span(e) and (lid is None or e.calendar_id == lid)]))
-    for left, width, group in groups:
-        placed = layout_overlaps(
-            group,
-            lambda e: (max(e.start, vis_start).timestamp(), min(e.end, vis_end).timestamp()),
-            lambda e: order.get(e.calendar_id, 0),
-        )
-        for p in placed:
-            e = p.item
-            s, en = max(e.start, vis_start), min(e.end, vis_end)
-            x0 = left + width * p.col / p.cols
-            blocks.append(Block(
-                event=e, start=s, end=en,
-                x0=x0, x1=x0 + width / p.cols,
-                y0=(s - vis_start).total_seconds() / span,
-                y1=(en - vis_start).total_seconds() / span,
-                clipped_top=e.start < vis_start,
-                clipped_bottom=e.end > vis_end,
-            ))
+    interval = lambda e: (max(e.start, vis_start).timestamp(), min(e.end, vis_end).timestamp())
+    tiebreak = lambda e: order.get(e.calendar_id, 0)
+
+    # (event, left, width): events covering several lanes (multi-calendar events and
+    # "All columns" calendars like Everyone) are laid out first and drawn underneath;
+    # single-lane events are laid out per lane on top. Mirrors web/src/lib/lanes.ts.
+    multi: list[tuple[Event, int, int]] = []
+    per_lane: list[list[Event]] = [[] for _ in lanes]
+    for e in timed:
+        for start, length in lane_runs(e.calendar_ids, lanes, spanning) if laned else [(0, 1)]:
+            if length > 1 or len(lanes) == 1:
+                multi.append((e, start, length))
+            else:
+                per_lane[start].append(e)
+
+    def add(e: Event, x0: float, x1: float):
+        s, en = max(e.start, vis_start), min(e.end, vis_end)
+        blocks.append(Block(
+            event=e, start=s, end=en, x0=x0, x1=x1,
+            y0=(s - vis_start).total_seconds() / span,
+            y1=(en - vis_start).total_seconds() / span,
+            clipped_top=e.start < vis_start,
+            clipped_bottom=e.end > vis_end,
+        ))
+
+    for p in layout_overlaps(multi, lambda m: interval(m[0]), lambda m: tiebreak(m[0])):
+        e, start, length = p.item
+        w = length * lane_w / p.cols
+        add(e, start * lane_w + w * p.col, start * lane_w + w * (p.col + 1))
+    for li, lane_events in enumerate(per_lane):
+        for p in layout_overlaps(lane_events, interval, tiebreak):
+            w = lane_w / p.cols
+            add(p.item, li * lane_w + w * p.col, li * lane_w + w * (p.col + 1))
     return DayLayout(day, all_day, blocks, hidden_before, hidden_after)

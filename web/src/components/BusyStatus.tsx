@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { supabase } from "@/lib/supabase";
-import { EVENT_COLUMNS, type CalEvent } from "@/lib/types";
+import { EVENT_COLUMNS, calendarsOf, type CalEvent } from "@/lib/types";
 import { fmtTime } from "@/lib/time";
 
 /**
@@ -20,7 +20,7 @@ export default function BusyStatus({ visibleIds, version }: { visibleIds: Set<st
     supabase.from("events").select(EVENT_COLUMNS).lt("start_at", to).gt("end_at", from)
       .then(({ data }: { data: unknown }) => data && setAll(data as CalEvent[]));
   }, [version]);
-  const events = all.filter((e) => visibleIds.has(e.calendar_id));
+  const events = all.filter((e) => calendarsOf(e).some((id) => visibleIds.has(id)));
 
   const busy = events.filter((e) => !e.all_day && e.transparency !== "transparent");
   const current = busy.filter((e) => Date.parse(e.start_at) <= now && Date.parse(e.end_at) > now);

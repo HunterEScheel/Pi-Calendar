@@ -15,6 +15,8 @@ export interface Calendar {
 export interface CalEvent {
   id: string;
   calendar_id: string;
+  /** Other calendars this event also belongs to. */
+  also_calendar_ids: string[];
   series_id: string | null;
   original_start: string | null;
   is_exception: boolean;
@@ -52,7 +54,7 @@ export interface Device {
 
 export const CALENDAR_COLUMNS = "id, name, description, color, show_on_web, show_on_pi, sort_order, source, spans_all";
 export const EVENT_COLUMNS =
-  "id, calendar_id, series_id, original_start, is_exception, title, description, location, conference_url, color, transparency, all_day, start_at, end_at, start_date, end_date, completed_at, notes";
+  "id, calendar_id, also_calendar_ids, series_id, original_start, is_exception, title, description, location, conference_url, color, transparency, all_day, start_at, end_at, start_date, end_date, completed_at, notes";
 
 export const PALETTE = ["#4285f4", "#f4511e", "#33b679", "#8e24aa", "#f6bf26", "#039be5", "#e67c73", "#0b8043", "#3f51b5", "#616161"];
 
@@ -66,3 +68,6 @@ export interface Location {
 }
 
 export const LOCATION_COLUMNS = "id, name, color, is_default, sort_order";
+
+/** Every calendar an event belongs to, main calendar first. */
+export const calendarsOf = (e: Pick<CalEvent, "calendar_id" | "also_calendar_ids">) => [e.calendar_id, ...(e.also_calendar_ids ?? [])];

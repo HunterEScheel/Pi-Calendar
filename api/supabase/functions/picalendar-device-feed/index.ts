@@ -41,8 +41,9 @@ Deno.serve(async (req) => {
   let events: unknown[] = [];
   if (calIds.length) {
     const { data, error } = await db.from("events")
-      .select("id, calendar_id, title, location, description, all_day, start_at, end_at, start_date, end_date, color, completed_at, notes, conference_url, transparency")
-      .in("calendar_id", calIds)
+      .select("id, calendar_id, also_calendar_ids, title, location, description, all_day, start_at, end_at, start_date, end_date, color, completed_at, notes, conference_url, transparency")
+      // On a shown calendar, either as its main calendar or as one of its extra calendars.
+      .or(`calendar_id.in.(${calIds.join(",")}),also_calendar_ids.ov.{${calIds.join(",")}}`)
       .lt("start_at", to.toISOString())
       .gt("end_at", from.toISOString())
       .order("start_at");

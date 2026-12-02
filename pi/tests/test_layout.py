@@ -68,6 +68,24 @@ class DayLayoutTest(unittest.TestCase):
         self.assertEqual(pos["w1"], (0.0, 0.5))
         self.assertEqual(pos["h1"], (0.5, 1.0))
 
+    def test_multi_calendar_event_spans_its_lanes(self):
+        cals = self.cals + [Calendar("k", "Kids", "#00f", 2)]
+        both = ev("both", "w", 9, 10)
+        both.also_calendar_ids = ("h",)
+        split = ev("split", "w", 12, 13)
+        split.also_calendar_ids = ("k",)
+        events = [both, split, ev("k1", "k", 9, 10), ev("h1", "h", 15, 16)]
+        lanes = lanes_for(cals, events, "lanes")
+        self.assertEqual(lanes, ["w", "h", "k"])
+        dl = layout_day(self.day, events, lanes, {"w": 0, "h": 1, "k": 2}, 7, 22)
+        pos = sorted((b.event.id, round(b.x0, 3), round(b.x1, 3)) for b in dl.blocks)
+        self.assertEqual(pos, [
+            ("both", 0.0, 0.667),           # Work + Home side by side -> one block across both
+            ("h1", 0.333, 0.667),
+            ("k1", 0.667, 1.0),
+            ("split", 0.0, 0.333), ("split", 0.667, 1.0),  # Work + Kids not adjacent -> twice
+        ])
+
     def test_hidden_and_clipped(self):
         events = [ev("early", "w", 5, 6), ev("late", "w", 22.5, 23), ev("span", "w", 6, 8)]
         dl = layout_day(self.day, events, ["w"], {}, 7, 22)

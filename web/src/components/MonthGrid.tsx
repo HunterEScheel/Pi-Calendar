@@ -1,6 +1,6 @@
 import type { CalEvent, Calendar } from "@/lib/types";
 import { addDays, eventBounds, fmtTime, sameDay } from "@/lib/time";
-import { eventColor } from "./TimeGrid";
+import { CalendarDots, eventColor } from "./TimeGrid";
 import type { DayWhere } from "@/lib/locations";
 import LocationChip from "./LocationChip";
 
@@ -84,7 +84,7 @@ export default function MonthGrid({
                   >
                     {!e.all_day && <span className="h-1.5 w-1.5 shrink-0 rounded-full" style={{ background: color }} />}
                     {!e.all_day && <span className="hidden text-muted sm:inline">{fmtTime(new Date(e.start_at))}</span>}
-                    <span className="truncate">{e.title}</span>
+                    <span className="truncate"><CalendarDots e={e} calById={calById} />{e.title}</span>
                   </button>
                 );
               })}
