@@ -88,8 +88,20 @@ Local dev: copy `web/.env.example` to `web/.env.local`, run `npm install`, then 
 
 **PWA:** on a phone, open the site and use "Add to Home Screen" (iOS Safari) or "Install app" (Android Chrome).
 
-### 3. Pi Zero W (`pi/`)
-1. Flash **Raspberry Pi OS Lite (32-bit, Bookworm)** with Raspberry Pi Imager. Set Wi-Fi, a user, and SSH there.
+### 3. Pi Zero W (`pi/`): no keyboard needed
+**Easiest: the SD card installer.** On the website, go to **Settings → Pi displays → Prepare an SD card** (use Chrome or Edge on a computer):
+1. Flash **Raspberry Pi OS Lite (32-bit)** with Raspberry Pi Imager. Choose **No** when it offers OS customisation.
+2. Re-insert the card. On the page, enter your Wi-Fi name and password, a display name and a time zone. SSH is optional.
+3. Click **Choose SD card and write** and pick the **bootfs** drive. The page:
+   - copies the Pi app and setup scripts onto the card,
+   - adds a one-time first-boot hook (or cloud-init files on newer images),
+   - pre-registers the display to your account, so there's no pairing code.
+4. Put the card in the Pi and power on. The first start takes 10–20 minutes: it restarts once, joins Wi-Fi, installs packages, and restarts again. Then the calendar appears. The Wi-Fi password and device key are deleted from the card after setup.
+
+If something goes wrong, plug in a keyboard (or enable SSH on the page) and run `journalctl -u picalendar-firstboot`.
+
+**Manual install**, if you'd rather set it up yourself:
+1. Flash Raspberry Pi OS Lite (32-bit) with Raspberry Pi Imager, setting Wi-Fi, a user and SSH there.
 2. On the Pi:
    ```bash
    sudo apt-get install -y git && git clone <this repo> && cd Pi-Calendar
@@ -102,7 +114,8 @@ Local dev: copy `web/.env.example` to `web/.env.local`, run `npm install`, then 
    ```
    Set `PICAL_SUPABASE_URL`, `PICAL_SUPABASE_KEY` (the publishable key), and `PICAL_WEB_URL`, then run `sudo systemctl restart picalendar`.
 3. The screen shows a 6-character code. On the website, go to **Settings → Pi displays** and enter it.
-4. Optional, after pairing: make the SD card read-only with `sudo ./pi/setup/install.sh --read-only`, then reboot.
+
+Optional, after setup: make the SD card read-only with `sudo ./pi/setup/install.sh --read-only`, then reboot.
 
 The installer uses apt packages only, so nothing compiles on the Zero W. It disables unused services and runs the app as a hardened systemd service that draws straight to the display (SDL KMS/DRM, no X server or browser).
 

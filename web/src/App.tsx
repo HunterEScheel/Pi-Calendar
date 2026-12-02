@@ -6,6 +6,7 @@ import LoginPage from "./pages/Login";
 import PendingPage from "./pages/Pending";
 import HomePage from "./pages/Home";
 import SettingsPage from "./pages/Settings";
+import PiSetupPage from "./pages/PiSetup";
 
 function Splash({ text = "Loading…" }: { text?: string }) {
   return <div className="grid min-h-dvh place-items-center text-sm text-muted">{text}</div>;
@@ -31,6 +32,7 @@ export default function App() {
       <Route path="/login" element={<LoginPage />} />
       <Route path="/pending" element={<PendingPage />} />
       <Route path="/settings" element={<Guard need="write"><SettingsPage /></Guard>} />
+      <Route path="/settings/pi-setup" element={<Guard need="write"><PiSetupPage /></Guard>} />
       <Route path="/" element={<Guard need="read"><HomePage /></Guard>} />
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>

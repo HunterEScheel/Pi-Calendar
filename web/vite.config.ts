@@ -4,6 +4,8 @@ import tailwindcss from "@tailwindcss/vite";
 import { fileURLToPath } from "node:url";
 
 const shared = fileURLToPath(new URL("../api/supabase/functions/_shared", import.meta.url));
+// The Pi app + setup scripts are bundled into the SD-card installer page.
+const piApp = fileURLToPath(new URL("../pi", import.meta.url));
 
 export default defineConfig({
   plugins: [react(), tailwindcss()],
@@ -14,5 +16,5 @@ export default defineConfig({
       "@shared": shared,
     },
   },
-  server: { fs: { allow: [".", shared] } },
+  server: { fs: { allow: [".", shared, piApp] } },
 });

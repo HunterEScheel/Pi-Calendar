@@ -154,7 +154,11 @@ export default function SettingsClient({
 
       <section className="rounded-2xl border border-line bg-panel p-4">
         <h2 className="font-semibold">Pi displays</h2>
-        <p className="mb-3 text-sm text-muted">Power on the Pi. When it shows a 6-character code, enter it here.</p>
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl bg-accent/10 p-3 text-sm">
+          <span>New Pi? Set it up with your Wi-Fi so it works straight out of the box. No keyboard needed.</span>
+          <Link to="/settings/pi-setup" className="shrink-0 rounded-lg bg-accent px-3 py-1.5 font-medium text-white">Prepare an SD card</Link>
+        </div>
+        <p className="mb-3 text-sm text-muted">Already running Pi Calendar and showing a 6-character code? Enter it here.</p>
         <form onSubmit={pair} className="flex gap-2">
           <input
             value={code}

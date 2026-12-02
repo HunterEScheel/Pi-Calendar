@@ -532,6 +532,31 @@ create trigger calendars_forget_deleted before delete on picalendar.calendars
   for each row execute function picalendar.forget_deleted_calendar();
 
 -- ---------------------------------------------------------------------------
+-- SD card installer: registers a display up front (already paired), so a new
+-- Pi boots straight into the calendar. The browser generates the device secret
+-- and sends only its SHA-256 hash; the secret itself goes onto the SD card.
+-- ---------------------------------------------------------------------------
+create or replace function picalendar.preregister_device(secret_hash text, device_name text default null, tz text default null)
+returns json language plpgsql security definer set search_path = '' as $$
+declare
+  d record;
+begin
+  if not picalendar.is_admin() then
+    raise exception 'Only admins can set up displays';
+  end if;
+  if secret_hash !~ '^[0-9a-f]{64}$' then
+    raise exception 'Invalid device key';
+  end if;
+  insert into picalendar.devices (user_id, secret_hash, name, timezone)
+  values ((select auth.uid()), secret_hash, coalesce(nullif(trim(device_name), ''), 'Pi Calendar'),
+          coalesce(nullif(trim(tz), ''), 'UTC'))
+  returning id, name into d;
+  return json_build_object('id', d.id, 'name', d.name);
+end $$;
+revoke execute on function picalendar.preregister_device(text, text, text) from public, anon;
+grant execute on function picalendar.preregister_device(text, text, text) to authenticated;
+
+-- ---------------------------------------------------------------------------
 -- First admin: sign in to the website once (that creates your row), then run:
 --   update picalendar.users set is_approved = true, is_admin = true where email = 'you@example.com';
 -- After that, approve everyone else from the website (Settings -> People).
