@@ -19,12 +19,15 @@ export default function TimeGrid({
   onCreate,
   whereOn,
   onPickLocation,
+  lanes,
 }: {
   days: Date[];
   events: CalEvent[];
   calById: Map<string, Calendar>;
   onSelect: (e: CalEvent) => void;
-  onCreate: (start: Date, allDay?: boolean) => void;
+  onCreate: (start: Date, allDay?: boolean, calendarId?: string) => void;
+  /** When set, each day is split into one column per calendar (in this order). */
+  lanes?: Calendar[];
   whereOn: (d: Date) => DayWhere;
   onPickLocation?: (d: Date) => void;
 }) {
@@ -81,6 +84,20 @@ export default function TimeGrid({
                   <LocationChip where={whereOn(d)} onClick={onPickLocation ? () => onPickLocation(d) : undefined} />
                 </div>
               </div>
+              {lanes && lanes.length > 0 && (
+                <div className="flex border-t border-line">
+                  {lanes.map((c, li) => (
+                    <div
+                      key={c.id}
+                      className={`min-w-0 flex-1 truncate px-1 pb-0.5 pt-1 text-center text-[10px] font-medium ${li ? "border-l border-line" : ""}`}
+                      style={{ boxShadow: `inset 0 3px 0 ${c.color}` }}
+                      title={c.name}
+                    >
+                      {c.name}
+                    </div>
+                  ))}
+                </div>
+              )}
               {hasAllDay && (
                 <div className="min-h-6 space-y-0.5 px-0.5 pb-1" onDoubleClick={() => onCreate(d, true)}>
                   {allDayByDay[i].map((e) => (
@@ -111,11 +128,22 @@ export default function TimeGrid({
             ))}
           </div>
           {days.map((d, i) => {
-            const placed = layoutOverlaps(
-              timedByDay[i],
-              (x) => ({ start: x.s, end: x.en }),
-              (a, b) => order(a.e) - order(b.e),
-            );
+            // One lane per calendar (1/3-day views), or a single shared lane.
+            const laneIds = lanes && lanes.length ? lanes.map((c) => c.id) : [null];
+            const L = laneIds.length;
+            const laned = L > 1 || laneIds[0] !== null;
+            const spans = (x: { e: CalEvent }) => laned && Boolean(calById.get(x.e.calendar_id)?.spans_all);
+            const layout = (items: typeof timedByDay[number]) =>
+              layoutOverlaps(items, (x) => ({ start: x.s, end: x.en }), (a, b) => order(a.e) - order(b.e));
+            // "Spans all columns" calendars (e.g. Everyone) are laid out across the whole
+            // day and drawn underneath; each calendar's own events sit in its lane on top.
+            const placed = [
+              ...layout(timedByDay[i].filter(spans)).map((p) => ({ ...p, lane: 0, span: true })),
+              ...laneIds.flatMap((lid, li) =>
+                layout(timedByDay[i].filter((x) => !spans(x) && (lid === null || x.e.calendar_id === lid)))
+                  .map((p) => ({ ...p, lane: li, span: false })),
+              ),
+            ];
             const dayStart = d.getTime();
             return (
               <div
@@ -125,13 +153,24 @@ export default function TimeGrid({
                   if (ev.target !== ev.currentTarget) return;
                   const y = ev.nativeEvent.offsetY;
                   const mins = Math.floor((y / HOUR_PX) * 2) * 30;
-                  onCreate(new Date(d.getFullYear(), d.getMonth(), d.getDate(), 0, mins));
+                  // Clicking inside a calendar's lane creates the event on that calendar.
+                  const li = Math.min(L - 1, Math.floor((ev.nativeEvent.offsetX / ev.currentTarget.clientWidth) * L));
+                  onCreate(new Date(d.getFullYear(), d.getMonth(), d.getDate(), 0, mins), false, laneIds[li] ?? undefined);
                 }}
               >
                 {Array.from({ length: 24 }, (_, h) => (
                   <div key={h} className="pointer-events-none absolute inset-x-0 border-t border-line" style={{ top: h * HOUR_PX }} />
                 ))}
-                {placed.map(({ item: { e, s, en }, col, cols }) => {
+                {L > 1 &&
+                  laneIds.slice(1).map((lid, li) => (
+                    <div
+                      key={lid}
+                      className="pointer-events-none absolute inset-y-0 border-l border-dashed border-line"
+                      style={{ left: `${((li + 1) / L) * 100}%` }}
+                    />
+                  ))}
+                {placed.map(({ item: { e, s, en }, col, cols, lane, span }) => {
+                  const lanesWide = span ? 1 : L;
                   const top = ((s - dayStart) / 3600_000) * HOUR_PX;
                   const height = Math.max(((en - s) / 3600_000) * HOUR_PX - 2, 18);
                   const color = eventColor(e, calById.get(e.calendar_id));
@@ -144,8 +183,10 @@ export default function TimeGrid({
                       style={{
                         top,
                         height,
-                        left: `calc(${(col / cols) * 100}% + 1px)`,
-                        width: `calc(${100 / cols}% - 3px)`,
+                        left: `calc(${((lane + col / cols) / lanesWide) * 100}% + 1px)`,
+                        width: `calc(${100 / (cols * lanesWide)}% - 3px)`,
+                        zIndex: span ? 1 : 2,
+                        ...(span ? { opacity: e.completed_at ? 0.4 : 0.85 } : { boxShadow: "0 0 0 1px var(--panel)" }),
                         background: color,
                       }}
                       title={e.title}

@@ -10,6 +10,7 @@ class Calendar:
     name: str
     color: str
     order: int
+    spans_all: bool = False  # e.g. "Everyone": stretches across every calendar column
 
 
 @dataclass
@@ -80,7 +81,8 @@ def parse_feed(feed: dict) -> Snapshot:
         channel=d.get("channel", ""),
     )
     cals = [
-        Calendar(id=c["id"], name=c.get("name") or "Calendar", color=c.get("color") or "#4285f4", order=i)
+        Calendar(id=c["id"], name=c.get("name") or "Calendar", color=c.get("color") or "#4285f4", order=i,
+                 spans_all=bool(c.get("spans_all")))
         for i, c in enumerate(feed.get("calendars", []))
     ]
     cal_by_id = {c.id: c for c in cals}

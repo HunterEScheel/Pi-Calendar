@@ -493,6 +493,21 @@ begin
 end $$;
 
 -- ---------------------------------------------------------------------------
+-- Calendars that span all columns (e.g. "Everyone"): in the per-calendar column
+-- views their events stretch across every column instead of getting their own.
+-- ---------------------------------------------------------------------------
+alter table picalendar.calendars add column if not exists spans_all boolean not null default false;
+
+-- Create the "Everyone" calendar once an admin exists (no-op if one already spans all).
+insert into picalendar.calendars (user_id, name, color, spans_all, sort_order)
+select u.id, 'Everyone', '#8e24aa', true, -1
+from picalendar.users u
+where u.is_admin
+  and not exists (select 1 from picalendar.calendars c where c.spans_all)
+order by u.created_at
+limit 1;
+
+-- ---------------------------------------------------------------------------
 -- First admin: sign in to the website once (that creates your row), then run:
 --   update picalendar.users set is_approved = true, is_admin = true where email = 'you@example.com';
 -- After that, approve everyone else from the website (Settings -> People).

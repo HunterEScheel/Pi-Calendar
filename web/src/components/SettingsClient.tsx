@@ -110,7 +110,8 @@ export default function SettingsClient({
       <section className="rounded-2xl border border-line bg-panel p-4">
         <h2 className="font-semibold">Calendars</h2>
         <p className="mb-3 text-sm text-muted">
-          Choose which calendars appear on the web app and on your Pi displays. Order controls the Pi&apos;s column order.
+          Choose which calendars appear on the web app and on your Pi displays. In the 1 day and 3 day views each calendar
+          gets its own column (in this order); calendars marked <b>All columns</b>, like Everyone, stretch across all of them.
         </p>
         <div className="divide-y divide-line">
           {calendars.map((c, i) => (
@@ -134,6 +135,7 @@ export default function SettingsClient({
               {c.source === "ics" && <span className="text-xs text-muted">imported</span>}
               <Toggle label="Web" on={c.show_on_web} onChange={(v) => updateCal(c.id, { show_on_web: v })} />
               <Toggle label="Pi" on={c.show_on_pi} onChange={(v) => updateCal(c.id, { show_on_pi: v })} />
+              <Toggle label="All columns" on={c.spans_all} onChange={(v) => updateCal(c.id, { spans_all: v })} />
               <button onClick={() => deleteCalendar(c)} className="text-xs text-red-600 hover:underline">Delete</button>
             </div>
           ))}

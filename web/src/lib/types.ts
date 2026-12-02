@@ -7,6 +7,8 @@ export interface Calendar {
   show_on_pi: boolean;
   sort_order: number;
   source: "local" | "ics";
+  /** Events stretch across every calendar column (e.g. "Everyone"). */
+  spans_all: boolean;
 }
 
 /** Instants are UTC ISO strings. All-day events use start_date/end_date (end exclusive). */
@@ -48,7 +50,7 @@ export interface Device {
   created_at: string;
 }
 
-export const CALENDAR_COLUMNS = "id, name, description, color, show_on_web, show_on_pi, sort_order, source";
+export const CALENDAR_COLUMNS = "id, name, description, color, show_on_web, show_on_pi, sort_order, source, spans_all";
 export const EVENT_COLUMNS =
   "id, calendar_id, series_id, original_start, is_exception, title, description, location, conference_url, color, transparency, all_day, start_at, end_at, start_date, end_date, completed_at, notes";
 

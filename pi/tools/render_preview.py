@@ -34,6 +34,8 @@ def sample_feed(now_utc: datetime) -> dict:
         ("work", "Offsite", 2, (8, 0), (16, 0), {}),
         ("family", "Soccer practice", 2, (16, 30), (18, 0), {}),
         ("family", "Movie night", 2, (20, 0), (22, 30), {}),
+        ("everyone", "Family dinner", 0, (17, 30), (19, 0), {}),
+        ("everyone", "Zoo trip", 1, (9, 0), (12, 0), {}),
     ]
     events = [{
         "id": f"e{i}", "calendar_id": c, "title": t, "all_day": False,
@@ -52,6 +54,7 @@ def sample_feed(now_utc: datetime) -> dict:
             {"id": "work", "name": "Work", "color": "#4285f4"},
             {"id": "family", "name": "Family", "color": "#f4511e"},
             {"id": "fitness", "name": "Fitness", "color": "#33b679"},
+            {"id": "everyone", "name": "Everyone", "color": "#8e24aa", "spans_all": True},
         ],
         "events": events,
     }
@@ -71,7 +74,8 @@ def main():
     starts = day_starts(now, st.days)
     lanes = lanes_for(snap.calendars, snap.events, mode)
     order = {c.id: c.order for c in snap.calendars}
-    days = [layout_day(d, snap.events, lanes, order, st.day_start_hour, st.day_end_hour) for d in starts]
+    days = [layout_day(d, snap.events, lanes, order, st.day_start_hour, st.day_end_hour,
+                       {c.id for c in snap.calendars if c.spans_all}) for d in starts]
     Renderer(screen).calendar(snap, days, lanes, now, True, now)
     pygame.image.save(screen, out)
     print("wrote", out)

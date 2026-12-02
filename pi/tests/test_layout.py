@@ -56,6 +56,18 @@ class DayLayoutTest(unittest.TestCase):
         pos = {b.event.id: (b.x0, b.x1) for b in dl.blocks}
         self.assertEqual(pos, {"w1": (0.0, 0.5), "h1": (0.5, 1.0)})
 
+    def test_spanning_calendar_covers_all_lanes(self):
+        cals = self.cals + [Calendar("e", "Everyone", "#80f", 2, spans_all=True)]
+        events = [ev("w1", "w", 9, 10), ev("h1", "h", 9, 10), ev("all", "e", 9, 11)]
+        lanes = lanes_for(cals, events, "lanes")
+        self.assertEqual(lanes, ["w", "h"])  # Everyone gets no lane of its own
+        dl = layout_day(self.day, events, lanes, {"w": 0, "h": 1, "e": 2}, 7, 22, {"e"})
+        self.assertEqual(dl.blocks[0].event.id, "all")  # drawn first (underneath)
+        self.assertEqual((dl.blocks[0].x0, dl.blocks[0].x1), (0.0, 1.0))
+        pos = {b.event.id: (b.x0, b.x1) for b in dl.blocks}
+        self.assertEqual(pos["w1"], (0.0, 0.5))
+        self.assertEqual(pos["h1"], (0.5, 1.0))
+
     def test_hidden_and_clipped(self):
         events = [ev("early", "w", 5, 6), ev("late", "w", 22.5, 23), ev("span", "w", 6, 8)]
         dl = layout_day(self.day, events, ["w"], {}, 7, 22)

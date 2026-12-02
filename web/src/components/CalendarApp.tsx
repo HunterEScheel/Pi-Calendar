@@ -145,9 +145,9 @@ export default function CalendarApp({
     await supabase.from("events").update({ completed_at }).eq("id", e.id);
   };
 
-  const newEventAt = (start: Date, allDay = false) => {
+  const newEventAt = (start: Date, allDay = false, calendarId?: string) => {
     if (!isAdmin) return;
-    const cal = calendars.find((c) => c.show_on_web) ?? calendars[0];
+    const cal = calendars.find((c) => c.id === calendarId) ?? calendars.find((c) => c.show_on_web) ?? calendars[0];
     if (!cal) return;
     setDraft({
       calendarId: cal.id,
@@ -350,6 +350,7 @@ export default function CalendarApp({
               onCreate={newEventAt}
               whereOn={where.whereOn}
               onPickLocation={onPickLocation}
+              lanes={view === "day" || view === "3day" ? webCalendars.filter((c) => visibleIds.has(c.id) && !c.spans_all) : undefined}
             />
           )}
         </main>

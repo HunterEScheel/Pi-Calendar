@@ -14,9 +14,12 @@ export default function HomePage() {
       let { data } = await supabase.from("calendars").select(CALENDAR_COLUMNS).order("sort_order").order("name");
       if (!data?.length && auth.canWrite) {
         // First visit by an admin: start with one calendar.
-        const res = await supabase.from("calendars")
-          .insert({ user_id: auth.session!.user.id, name: "Personal", color: PALETTE[0] })
-          .select(CALENDAR_COLUMNS);
+        const uid = auth.session!.user.id;
+        await supabase.from("calendars").insert([
+          { user_id: uid, name: "Everyone", color: "#8e24aa", spans_all: true, sort_order: -1 },
+          { user_id: uid, name: "Personal", color: PALETTE[0], sort_order: 0 },
+        ]);
+        const res = await supabase.from("calendars").select(CALENDAR_COLUMNS).order("sort_order").order("name");
         data = res.data;
       }
       setCalendars((data ?? []) as Calendar[]);

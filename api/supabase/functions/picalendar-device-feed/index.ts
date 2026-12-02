@@ -29,7 +29,7 @@ Deno.serve(async (req) => {
   await db.from("devices").update({ last_seen_at: new Date().toISOString() }).eq("id", device.id);
 
   const { data: calendars, error: calErr } = await db.from("calendars")
-    .select("id, name, color, sort_order")
+    .select("id, name, color, sort_order, spans_all")
     .eq("show_on_pi", true)
     .order("sort_order").order("name");
   if (calErr) return json({ error: calErr.message }, 500);

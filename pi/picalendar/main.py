@@ -107,7 +107,8 @@ class App:
             starts = day_starts(now, st.days)
             lanes = lanes_for(snap.calendars, [e for e in snap.events if e.end > starts[0]], self.cfg.group_mode)
             order = {c.id: c.order for c in snap.calendars}
-            days = [layout_day(d, snap.events, lanes, order, st.day_start_hour, st.day_end_hour) for d in starts]
+            days = [layout_day(d, snap.events, lanes, order, st.day_start_hour, st.day_end_hour,
+                       {c.id for c in snap.calendars if c.spans_all}) for d in starts]
             r.calendar(snap, days, lanes, now, self.connected and not self.error, self.updated_at)
         elif self.pair_code:
             r.pairing(self.pair_code, self.web_url)
