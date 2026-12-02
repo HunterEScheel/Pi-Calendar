@@ -72,7 +72,7 @@ export default function TimeGrid({
         {days.map((d, i) => {
           const today = sameDay(d, now);
           return (
-            <div key={i} className="min-w-0 flex-1 border-l border-line">
+            <div key={i} className="min-w-0 flex-1 border-l-2 border-day-line">
               <div className="py-1.5 text-center">
                 <div className={`text-[11px] uppercase ${today ? "text-accent" : "text-muted"}`}>
                   {d.toLocaleDateString(undefined, { weekday: "short" })}
@@ -152,7 +152,7 @@ export default function TimeGrid({
             return (
               <div
                 key={i}
-                className="relative min-w-0 flex-1 border-l border-line"
+                className="relative min-w-0 flex-1 border-l-2 border-day-line"
                 onClick={(ev) => {
                   if (ev.target !== ev.currentTarget) return;
                   const y = ev.nativeEvent.offsetY;

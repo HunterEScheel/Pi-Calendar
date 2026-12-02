@@ -13,6 +13,7 @@ BG = (16, 18, 23)
 PANEL = (24, 27, 34)
 LINE = (44, 49, 58)
 LINE_SOFT = (32, 36, 44)
+DAY_LINE = (92, 100, 114)  # between days: clearly stronger than hour/calendar lines
 FG = (230, 232, 235)
 MUTED = (150, 158, 170)
 ACCENT = (96, 165, 250)
@@ -186,7 +187,10 @@ class Renderer:
             x1 = gutter + int(col_w * (di + 1))
             w = x1 - x0
             is_today = dl.day.date() == now.date()
-            pygame.draw.line(sc, LINE, (x0, top_h), (x0, grid_bottom))
+            if di:
+                pygame.draw.line(sc, DAY_LINE, (x0, top_h), (x0, grid_bottom), self.px(2))
+            else:
+                pygame.draw.line(sc, LINE, (x0, top_h), (x0, grid_bottom))
 
             # Day header.
             label = "Today" if is_today else ("Tomorrow" if dl.day.date() == (now + timedelta(days=1)).date() else dl.day.strftime("%A"))
