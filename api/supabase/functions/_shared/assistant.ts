@@ -117,10 +117,19 @@ function makeTools(db: Db, userId: string, tz: string, onChange: () => void) {
     }),
     tool({
       name: "check_availability",
-      description: "Check whether the user is busy during a window. Returns busy=true plus the conflicting events if any busy event overlaps.",
-      schema: z.object({ start: iso, end: iso }),
-      run: async ({ start, end }) => {
-        const events = await eventsBetween(start, end);
+      description: "Check whether someone is busy during a window. Calendars usually represent people; pass `calendar` to check one person (events on an 'All columns' calendar like Everyone count for everybody). Returns busy=true plus the conflicting events.",
+      schema: z.object({ start: iso, end: iso, calendar: z.string().optional().describe("Calendar/person name to check; omit for anyone") }),
+      run: async ({ start, end, calendar }) => {
+        let events = await eventsBetween(start, end);
+        if (calendar) {
+          const { data: cals } = await db.from("calendars").select("name, spans_all");
+          const all = (cals ?? []) as { name: string; spans_all: boolean }[];
+          const match = all.find((c) => c.name.toLowerCase() === calendar.toLowerCase()) ??
+            all.find((c) => c.name.toLowerCase().includes(calendar.toLowerCase()));
+          if (!match) return { error: `Unknown calendar. Options: ${all.map((c) => c.name).join(", ")}` };
+          const spanning = new Set(all.filter((c) => c.spans_all).map((c) => c.name));
+          events = events.filter((e) => [e.calendar, ...e.also_on].some((n) => n === match.name || spanning.has(n as string)));
+        }
         const conflicts = events.filter((e) => e.shows_as === "busy");
         return { busy: conflicts.length > 0, conflicts, free_events_in_window: events.length - conflicts.length };
       },

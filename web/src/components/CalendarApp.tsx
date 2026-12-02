@@ -263,7 +263,11 @@ export default function CalendarApp({
             + Create
           </button>
           )}
-          <BusyStatus visibleIds={visibleIds} version={events} />
+          <BusyStatus
+            people={webCalendars.filter((c) => visibleIds.has(c.id) && !c.spans_all)}
+            spanning={new Set(calendars.filter((c) => c.spans_all).map((c) => c.id))}
+            version={events}
+          />
           <UpcomingTrips
             locations={where.locations}
             todayWhere={where.whereOn(new Date())}
