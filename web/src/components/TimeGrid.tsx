@@ -90,7 +90,7 @@ export default function TimeGrid({
                 <div className="flex border-t border-line">
                   {lanes.map((c, li) => {
                     const mine = whereOn(d, c.id);
-                    // Only show a person's location when it differs from the household's.
+                    // Show a person's location when it differs from the day's (or people are split up).
                     const elsewhere = mine.location?.id !== whereOn(d).location?.id;
                     return (
                       <div

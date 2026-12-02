@@ -199,9 +199,14 @@ class Renderer:
                 pygame.draw.rect(sc, mix(BG, ACCENT, 0.18), (x0 + 1, top_h + 1, w - 1, head_h - 1))
             self.blit(self.f.head, label, ACCENT if is_today else FG, (x0 + self.px(8), top_h + self.px(3)))
             self.blit(self.f.head_sub, sub, MUTED, (x0 + self.px(8), top_h + self.px(18)))
-            # Where we are that day: "⌂ Home" muted, or "✈ Lake cabin" in its color.
-            place, away = snap.where(dl.day.date())
-            if place:
+            # Where we are that day: "⌂ Home" muted, "✈ Lake cabin" in its color, or "↔ Split".
+            place, away, split = snap.common(dl.day.date())
+            if split:
+                sub_w = self.f.head_sub.size(sub)[0]
+                text = ellipsize(self.f.head_sub, "↔ Split", w - sub_w - self.px(24))
+                if text:
+                    self.blit(self.f.head_sub, text, FG, (x1 - self.px(6), top_h + self.px(18)), "topright")
+            elif place:
                 sub_w = self.f.head_sub.size(sub)[0]
                 room = w - sub_w - self.px(24)
                 text = ellipsize(self.f.head_sub, ("✈ " if away else "⌂ ") + place.name, room)
@@ -250,11 +255,11 @@ class Renderer:
             for b in dl.blocks:
                 self._block(b, x0, w, grid_top, grid_h, now)
 
-            # A person somewhere other than the household that day: label atop their column.
-            household, _ = snap.where(dl.day.date())
+            # When people are split up, label each column with that person's location.
+            _, _, split_day = snap.common(dl.day.date())
             for lx, lw, cal, lid in lane_labels:
                 place, away = snap.where(dl.day.date(), lid)
-                if not place or (household and place.name == household.name):
+                if not place or not split_day:
                     continue
                 text = ellipsize(self.f.small, ("✈ " if away else "⌂ ") + place.name, lw - self.px(6))
                 if not text:

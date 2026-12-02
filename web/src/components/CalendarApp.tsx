@@ -65,7 +65,6 @@ export default function CalendarApp({
   };
 
   const range = useMemo(() => viewRange(view, anchor), [view, anchor]);
-  const where = useDayLocations(range.start, range.end);
   const [pick, setPick] = useState<{ day: Date; who: string | null } | null>(null);
   const onPickLocation = isAdmin ? (d: Date, calendarId?: string) => setPick({ day: d, who: calendarId ?? null }) : undefined;
   const calById = useMemo(() => new Map(calendars.map((c) => [c.id, c])), [calendars]);
@@ -81,6 +80,8 @@ export default function CalendarApp({
   const visibleIds = useMemo(() => new Set(webCalendars.filter((c) => !hidden.has(c.id)).map((c) => c.id)), [webCalendars, hidden]);
   // People = calendars with their own column (not "All columns" ones like Everyone).
   const people = useMemo(() => webCalendars.filter((c) => visibleIds.has(c.id) && !c.spans_all), [webCalendars, visibleIds]);
+  const peopleIds = useMemo(() => people.map((c) => c.id), [people]);
+  const where = useDayLocations(range.start, range.end, peopleIds);
   // Shown if any of its calendars is visible.
   const visibleEvents = useMemo(() => events.filter((e) => calendarsOf(e).some((id) => visibleIds.has(id))), [events, visibleIds]);
 

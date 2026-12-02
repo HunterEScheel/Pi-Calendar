@@ -14,7 +14,7 @@ function fmtRange(first: string, last: string) {
   return `${f.toLocaleDateString(undefined, opts)} – ${l.toLocaleDateString(undefined, sameMonth ? { weekday: "short", day: "numeric" } : opts)}`;
 }
 
-/** Sidebar card: where everyone is today (and anyone elsewhere), plus the next few trips (120 days). */
+/** Sidebar card: where everyone is today, plus the next few trips (next 120 days). */
 export default function UpcomingTrips({
   locations,
   people,
@@ -38,13 +38,17 @@ export default function UpcomingTrips({
   }, [locations, version]);
 
   const today = new Date();
-  const household = whereOn(today);
-  const here = household.location;
-  const elsewhere = people
-    .map((c) => ({ c, w: whereOn(today, c.id) }))
-    .filter(({ w }) => w.location && w.location.id !== here?.id);
-  const nameOf = (id: string | null) => (id ? people.find((c) => c.id === id)?.name : null);
-  const visibleTrips = trips.filter((t) => !t.calendarId || nameOf(t.calendarId));
+  const summary = whereOn(today);
+  const here = summary.location;
+  const nameOf = (id: string) => people.find((c) => c.id === id)?.name;
+  const whoLabel = (ids: string[]) => {
+    const names = ids.map(nameOf).filter(Boolean) as string[];
+    if (names.length === people.length && people.length > 1) return null; // everyone: no label
+    return names.length <= 2 ? names.join(" & ") : `${names.slice(0, -1).join(", ")} & ${names.at(-1)}`;
+  };
+  const visibleTrips = trips
+    .map((t) => ({ ...t, calendarIds: t.calendarIds.filter((id) => nameOf(id)) }))
+    .filter((t) => t.calendarIds.length);
 
   return (
     <div className="rounded-xl border border-line p-3 text-sm">
@@ -53,24 +57,31 @@ export default function UpcomingTrips({
         {here ? (
           <>
             <span className="h-2.5 w-2.5 rounded-full" style={{ background: here.color }} />
-            {household.isDefault ? "⌂" : "✈"} {here.name}
-            {elsewhere.length > 0 && <span className="text-xs font-normal text-muted">(everyone else)</span>}
+            {summary.isDefault ? "⌂" : "✈"} {here.name}
           </>
+        ) : summary.mixed ? (
+          <span>↔ Split up today</span>
         ) : (
           <span className="text-muted">No locations yet</span>
         )}
       </div>
-      {elsewhere.map(({ c, w }) => (
-        <div key={c.id} className="mt-0.5 flex items-center gap-2 text-xs">
-          <span className="h-2 w-2 rounded-full" style={{ background: c.color }} />
-          <span className="font-medium">{c.name}:</span>
-          <span style={{ color: w.isDefault ? undefined : w.location!.color }}>{w.isDefault ? "⌂" : "✈"} {w.location!.name}</span>
-        </div>
-      ))}
+      {summary.mixed &&
+        people.map((c) => {
+          const w = whereOn(today, c.id);
+          return (
+            <div key={c.id} className="mt-0.5 flex items-center gap-2 text-xs">
+              <span className="h-2 w-2 rounded-full" style={{ background: c.color }} />
+              <span className="font-medium">{c.name}:</span>
+              <span style={{ color: w.isDefault ? undefined : w.location?.color }}>
+                {w.isDefault ? "⌂" : "✈"} {w.location?.name ?? "?"}
+              </span>
+            </div>
+          );
+        })}
       {visibleTrips.length > 0 && (
         <ul className="mt-2 space-y-1 border-t border-line pt-2">
           {visibleTrips.slice(0, 5).map((t) => (
-            <li key={`${t.calendarId}-${t.first}`}>
+            <li key={`${t.location.id}-${t.first}-${t.calendarIds.join()}`}>
               <button
                 className="flex w-full items-center gap-2 rounded px-1 py-0.5 text-left hover:bg-line disabled:hover:bg-transparent"
                 disabled={!onPick}
@@ -78,7 +89,7 @@ export default function UpcomingTrips({
               >
                 <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: t.location.color }} />
                 <span className="min-w-0 flex-1 truncate">
-                  {t.calendarId && <span className="text-muted">{nameOf(t.calendarId)} · </span>}
+                  {whoLabel(t.calendarIds) && <span className="text-muted">{whoLabel(t.calendarIds)} · </span>}
                   {t.location.name}
                 </span>
                 <span className="shrink-0 text-xs text-muted">{fmtRange(t.first, t.last)}</span>

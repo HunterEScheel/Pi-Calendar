@@ -131,18 +131,23 @@ class Locations(unittest.TestCase):
         self.assertTrue(snap.where(d(12))[1])
         self.assertFalse(snap.where(d(14))[1])
 
-    def test_person_overrides_household(self):
+    def test_per_person_and_split(self):
         snap = parse_feed({
-            "device": {"timezone": "America/Chicago"}, "calendars": [], "events": [],
+            "device": {"timezone": "America/Chicago"},
+            "calendars": [{"id": "k", "name": "Kathryn"}, {"id": "h", "name": "Hunter"},
+                          {"id": "all", "name": "All Calendars", "spans_all": True}],
+            "events": [],
             "default_location": {"name": "Home", "color": "#111111"},
-            "locations": [{"day": "2026-12-12", "calendar_id": None, "name": "Lake cabin", "color": "#22c55e"},
-                          {"day": "2026-12-12", "calendar_id": "kids", "name": "Grandma", "color": "#f59e0b"}],
+            "locations": [{"day": "2026-12-12", "calendar_id": "k", "name": "Aberdeen", "color": "#f59e0b"},
+                          {"day": "2026-12-12", "calendar_id": "h", "name": "Aberdeen", "color": "#f59e0b"},
+                          {"day": "2026-12-13", "calendar_id": "h", "name": "Sioux Falls", "color": "#8e24aa"}],
         })
-        d = datetime(2026, 12, 12).date()
-        self.assertEqual(snap.where(d)[0].name, "Lake cabin")
-        self.assertEqual(snap.where(d, "kids")[0].name, "Grandma")
-        self.assertEqual(snap.where(d, "dad")[0].name, "Lake cabin")  # follows the household
-
+        d = lambda n: datetime(2026, 12, n).date()
+        self.assertEqual((snap.common(d(12))[0].name, snap.common(d(12))[2]), ("Aberdeen", False))
+        self.assertEqual(snap.common(d(13)), (None, False, True))  # split up
+        self.assertEqual(snap.where(d(13), "k")[0].name, "Home")
+        self.assertEqual(snap.where(d(13), "h")[0].name, "Sioux Falls")
+        self.assertEqual(snap.common(d(14))[0].name, "Home")
 
 if __name__ == "__main__":
     unittest.main()

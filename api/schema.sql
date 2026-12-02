@@ -430,8 +430,9 @@ begin
 end $$;
 drop table if exists picalendar.app_settings;
 
--- One row per (day, who): calendar_id null = the whole household; a calendar
--- (person) row overrides the household pick for that person on that day.
+-- One row per (day, person): where that calendar's person is that day. Days
+-- without a row fall back to the default location. (calendar_id null rows were
+-- household-wide picks in an earlier version; they're converted below.)
 create table if not exists picalendar.day_locations (
   id uuid primary key default gen_random_uuid(),
   day date not null,
@@ -574,6 +575,18 @@ begin
 end $$;
 revoke execute on function picalendar.preregister_device(text, text, text) from public, anon;
 grant execute on function picalendar.preregister_device(text, text, text) to authenticated;
+
+-- ---------------------------------------------------------------------------
+-- Locations are per person only: turn any household-wide picks (calendar_id
+-- null) into the same pick for every person, keeping personal picks as they are.
+-- ---------------------------------------------------------------------------
+insert into picalendar.day_locations (day, calendar_id, location_id)
+select d.day, c.id, d.location_id
+from picalendar.day_locations d
+cross join picalendar.calendars c
+where d.calendar_id is null and not c.spans_all
+on conflict (day, calendar_id) do nothing;
+delete from picalendar.day_locations where calendar_id is null;
 
 -- ---------------------------------------------------------------------------
 -- First admin: sign in to the website once (that creates your row), then run:

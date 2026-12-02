@@ -61,12 +61,24 @@ class Snapshot:
     day_places: dict[tuple[date, str | None], Place] = field(default_factory=dict)
 
     def where(self, day: date, calendar_id: str | None = None) -> tuple[Place | None, bool]:
-        """(place, away) for a day: the person's own pick, else the household pick, else the default."""
+        """(place, away) for a person on a day: their pick, else a legacy household pick, else the default."""
         p = (self.day_places.get((day, calendar_id)) if calendar_id else None) or self.day_places.get((day, None))
         if p is None:
             return self.default_place, False
         away = self.default_place is None or p.name != self.default_place.name
         return p, away
+
+    def common(self, day: date) -> tuple[Place | None, bool, bool]:
+        """(place, away, split) across people: their shared place, or split=True when they differ."""
+        people = [c.id for c in self.calendars if not c.spans_all]
+        if not people:
+            p, away = self.where(day)
+            return p, away, False
+        each = [self.where(day, cid) for cid in people]
+        names = {p.name if p else None for p, _ in each}
+        if len(names) == 1:
+            return each[0][0], each[0][1], False
+        return None, False, True
 
 
 def _utc(s: str) -> datetime:
