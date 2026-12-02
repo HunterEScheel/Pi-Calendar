@@ -22,7 +22,7 @@ export interface ChatTurn {
 
 const SYSTEM = `You are the scheduling assistant inside Pi Calendar, a self-hosted calendar app.
 
-You can look up the user's calendars and events, check whether they are busy, create events, and mark events complete.
+You can look up the user's calendars and events, check whether they are busy, create events, mark events complete, and track where the household will be each day (they travel often, so this matters).
 
 Guidelines:
 - Resolve relative dates ("tomorrow", "Friday at 3") against the current local time and time zone given below. Pass times to tools as ISO 8601 with the user's UTC offset.
@@ -31,6 +31,7 @@ Guidelines:
 - For repeating events ("every Tuesday", "daily standup"), pass an RFC 5545 RRULE such as FREQ=WEEKLY;BYDAY=TU, with COUNT or UNTIL (UNTIL=YYYYMMDDT235959) if the user gave an end.
 - If no duration is given, use 1 hour for meetings/appointments, 30 minutes for calls.
 - After creating an event, confirm title, calendar, and local date/time in one short sentence. Mention any overlap with existing events.
+- Locations: each day is at one location from a fixed list; days not set are at the default location (usually Home). Use where_are_we for "where are we/will we be" questions, and set_location for "we're at X from A to B" (the location must already be in the list; if it isn't, say so and list the options).
 - Keep replies short and conversational; this is a chat panel, often on a phone. No markdown headings.`;
 
 function fmtLocal(iso: string, tz: string, allDay: boolean, dateOnly?: string | null) {
@@ -89,6 +90,7 @@ function makeTools(db: Db, userId: string, tz: string, onChange: () => void) {
   };
 
   const iso = z.string().describe("ISO 8601 date-time with UTC offset, e.g. 2026-12-04T15:00:00-06:00");
+  const dateArg = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).describe("Calendar date YYYY-MM-DD");
 
   return [
     tool({
@@ -165,12 +167,60 @@ function makeTools(db: Db, userId: string, tz: string, onChange: () => void) {
         return { ok: true };
       },
     }),
+    tool({
+      name: "where_are_we",
+      description: "Where the household is on each day in a date range (inclusive). Days not set fall back to the default location.",
+      schema: z.object({ start_date: dateArg, end_date: dateArg }),
+      run: async ({ start_date, end_date }) => {
+        const [locs, days] = await Promise.all([
+          db.from("locations").select("id, name, is_default"),
+          db.from("day_locations").select("day, location_id").gte("day", start_date).lte("day", end_date),
+        ]);
+        const byId = new Map((locs.data ?? []).map((l: { id: string; name: string }) => [l.id, l.name]));
+        const def = (locs.data ?? []).find((l: { is_default: boolean }) => l.is_default) as { name: string } | undefined;
+        const set = new Map((days.data ?? []).map((d: { day: string; location_id: string }) => [d.day, d.location_id]));
+        const out: { date: string; weekday: string; location: string | null; away: boolean }[] = [];
+        for (let d = new Date(`${start_date}T12:00:00Z`); d.toISOString().slice(0, 10) <= end_date && out.length < 120; d.setUTCDate(d.getUTCDate() + 1)) {
+          const day = d.toISOString().slice(0, 10);
+          const name = (set.has(day) ? byId.get(set.get(day)!) : def?.name) ?? null;
+          out.push({ date: day, weekday: d.toLocaleDateString("en-US", { weekday: "short", timeZone: "UTC" }), location: name, away: Boolean(name && name !== def?.name) });
+        }
+        return { default_location: def?.name ?? null, days: out };
+      },
+    }),
+    tool({
+      name: "set_location",
+      description: "Set where the household will be for every day in a date range (inclusive). Use the default location's name to mark days as home.",
+      schema: z.object({ start_date: dateArg, end_date: dateArg, location: z.string().describe("Location name from the list (case-insensitive)") }),
+      run: async ({ start_date, end_date, location }) => {
+        if (end_date < start_date) throw new Error("end_date is before start_date");
+        const { data: locs } = await db.from("locations").select("id, name, is_default");
+        const all = (locs ?? []) as { id: string; name: string; is_default: boolean }[];
+        const match = all.find((l) => l.name.toLowerCase() === location.toLowerCase()) ??
+          all.find((l) => l.name.toLowerCase().includes(location.toLowerCase()));
+        if (!match) return { ok: false, error: `Unknown location. Options: ${all.map((l) => l.name).join(", ") || "(none yet)"}` };
+        if (match.is_default) {
+          const { error } = await db.from("day_locations").delete().gte("day", start_date).lte("day", end_date);
+          if (error) throw new Error(error.message);
+        } else {
+          const rows = [];
+          for (let d = new Date(`${start_date}T12:00:00Z`); d.toISOString().slice(0, 10) <= end_date; d.setUTCDate(d.getUTCDate() + 1)) {
+            rows.push({ day: d.toISOString().slice(0, 10), location_id: match.id });
+            if (rows.length > 366) throw new Error("Range too long");
+          }
+          const { error } = await db.from("day_locations").upsert(rows, { onConflict: "day" });
+          if (error) throw new Error(error.message);
+        }
+        onChange();
+        return { ok: true, location: match.name, start_date, end_date };
+      },
+    }),
   ];
 }
 
 export async function runAssistant(db: Db, userId: string, canWrite: boolean, timeZone: string, history: ChatTurn[]) {
   let changed = false;
-  const WRITE_TOOLS = new Set(["create_event", "set_event_completed"]);
+  const WRITE_TOOLS = new Set(["create_event", "set_event_completed", "set_location"]);
   // Approved (read-only) users get the lookup tools only.
   const tools = makeTools(db, userId, timeZone, () => { changed = true; })
     .filter((t) => canWrite || !WRITE_TOOLS.has(t.name));

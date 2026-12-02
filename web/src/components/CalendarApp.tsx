@@ -7,6 +7,9 @@ import TimeGrid from "./TimeGrid";
 import MonthGrid from "./MonthGrid";
 import EventModal, { type Draft } from "./EventModal";
 import Assistant from "./Assistant";
+import LocationModal from "./LocationModal";
+import UpcomingTrips from "./UpcomingTrips";
+import { useDayLocations } from "@/lib/locations";
 import BusyStatus from "./BusyStatus";
 
 
@@ -62,6 +65,9 @@ export default function CalendarApp({
   };
 
   const range = useMemo(() => viewRange(view, anchor), [view, anchor]);
+  const where = useDayLocations(range.start, range.end);
+  const [pickDay, setPickDay] = useState<Date | null>(null);
+  const onPickLocation = isAdmin ? (d: Date) => setPickDay(d) : undefined;
   const calById = useMemo(() => new Map(calendars.map((c) => [c.id, c])), [calendars]);
   // Admins decide which calendars are on the web for everyone (show_on_web);
   // the sidebar checkboxes hide calendars just on this device.
@@ -257,6 +263,15 @@ export default function CalendarApp({
           </button>
           )}
           <BusyStatus visibleIds={visibleIds} version={events} />
+          <UpcomingTrips
+            locations={where.locations}
+            todayWhere={where.whereOn(new Date())}
+            version={where.whereOn}
+            onPick={(d) => {
+              setAnchor(d);
+              setSidebar(false);
+            }}
+          />
           <div>
             <h2 className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted">Calendars</h2>
             {webCalendars.length === 0 && <p className="text-sm text-muted">No calendars yet.</p>}
@@ -319,18 +334,42 @@ export default function CalendarApp({
               calById={calById}
               onSelect={setSelected}
               onCreate={(d) => newEventAt(d, true)}
+              whereOn={where.whereOn}
+              onPickLocation={onPickLocation}
               onPickDay={(d) => {
                 setAnchor(d);
                 changeView("day");
               }}
             />
           ) : (
-            <TimeGrid days={range.days} events={visibleEvents} calById={calById} onSelect={setSelected} onCreate={newEventAt} />
+            <TimeGrid
+              days={range.days}
+              events={visibleEvents}
+              calById={calById}
+              onSelect={setSelected}
+              onCreate={newEventAt}
+              whereOn={where.whereOn}
+              onPickLocation={onPickLocation}
+            />
           )}
         </main>
 
         {assistant && <Assistant onClose={() => setAssistant(false)} onChanged={loadEvents} />}
       </div>
+
+      {pickDay && (
+        <LocationModal
+          day={pickDay}
+          where={where.whereOn(pickDay)}
+          locations={where.locations}
+          defaultLocation={where.defaultLocation}
+          onClose={() => setPickDay(null)}
+          onSaved={() => {
+            setPickDay(null);
+            where.reload();
+          }}
+        />
+      )}
 
       {(selected || draft) && (
         <EventModal

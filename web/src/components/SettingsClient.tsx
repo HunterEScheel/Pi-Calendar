@@ -1,7 +1,7 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { supabase, callFunction } from "@/lib/supabase";
-import { CALENDAR_COLUMNS, PALETTE, type Calendar, type Device } from "@/lib/types";
+import { CALENDAR_COLUMNS, LOCATION_COLUMNS, PALETTE, type Calendar, type Device, type Location } from "@/lib/types";
 import { localTimeZone } from "@/lib/time";
 import type { Profile } from "@/lib/auth";
 
@@ -144,6 +144,8 @@ export default function SettingsClient({
         </form>
       </section>
 
+      <LocationsSection />
+
       <PeopleSection initial={initialPeople} me={userId} />
 
       <ImportSection calendars={calendars} onImported={reloadCalendars} />
@@ -199,6 +201,106 @@ export default function SettingsClient({
         </div>
       </section>
     </div>
+  );
+}
+
+function LocationsSection() {
+  const [list, setList] = useState<Location[]>([]);
+  const [name, setName] = useState("");
+  const [error, setError] = useState<string | null>(null);
+
+  const load = async () => {
+    const { data } = await supabase.from("locations").select(LOCATION_COLUMNS).order("sort_order").order("name");
+    if (data) setList(data as Location[]);
+  };
+  useEffect(() => {
+    load();
+  }, []);
+
+  const fail = (msg: string) => setError(msg.includes("duplicate") ? "That location already exists." : msg);
+
+  const add = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const n = name.trim();
+    if (!n) return;
+    setError(null);
+    const { error } = await supabase.from("locations").insert({
+      name: n,
+      color: PALETTE[(list.length + 1) % PALETTE.length],
+      is_default: list.length === 0, // the first location becomes the default
+      sort_order: list.length,
+    });
+    if (error) return fail(error.message);
+    setName("");
+    load();
+  };
+
+  const update = async (l: Location, patch: Partial<Location>) => {
+    setError(null);
+    setList((ls) => ls.map((x) => (x.id === l.id ? { ...x, ...patch } : x)));
+    const { error } = await supabase.from("locations").update(patch).eq("id", l.id);
+    if (error) {
+      fail(error.message);
+      load();
+    }
+  };
+
+  const makeDefault = async (l: Location) => {
+    setError(null);
+    const { error } = await supabase.rpc("set_default_location", { loc: l.id });
+    if (error) return fail(error.message);
+    load();
+  };
+
+  const remove = async (l: Location) => {
+    if (l.is_default) return setError("Pick another default location before deleting this one.");
+    if (!confirm(`Delete "${l.name}"? Days set to it go back to the default location.`)) return;
+    const { error } = await supabase.from("locations").delete().eq("id", l.id);
+    if (error) return fail(error.message);
+    setList((ls) => ls.filter((x) => x.id !== l.id));
+  };
+
+  return (
+    <section className="rounded-2xl border border-line bg-panel p-4">
+      <h2 className="font-semibold">Locations</h2>
+      <p className="mb-3 text-sm text-muted">
+        Places you spend time. Days you haven&apos;t set use the <b>default</b> (usually Home). Set where you&apos;ll be by
+        clicking a day&apos;s location on the calendar.
+      </p>
+      {error && <p className="mb-2 rounded-lg bg-red-500/10 p-2 text-sm text-red-600">{error}</p>}
+      <div className="divide-y divide-line">
+        {list.map((l) => (
+          <div key={l.id} className="flex flex-wrap items-center gap-3 py-2.5">
+            <label className="relative h-5 w-5 shrink-0 cursor-pointer overflow-hidden rounded-full" style={{ background: l.color }} title="Change color">
+              <input type="color" className="absolute inset-0 !h-full !w-full cursor-pointer !border-0 !p-0 opacity-0"
+                value={l.color} onChange={(e) => update(l, { color: e.target.value })} />
+            </label>
+            <input
+              className="!w-auto min-w-0 flex-1 !border-transparent !bg-transparent hover:!border-line focus:!border-line"
+              defaultValue={l.name}
+              maxLength={120}
+              onBlur={(e) => {
+                const v = e.target.value.trim();
+                if (v && v !== l.name) update(l, { name: v });
+              }}
+            />
+            {l.is_default ? (
+              <span className="rounded-full bg-accent px-3 py-1 text-xs font-medium text-white">⌂ Default</span>
+            ) : (
+              <button onClick={() => makeDefault(l)} className="rounded-full border border-line px-3 py-1 text-xs text-muted hover:bg-line">
+                Make default
+              </button>
+            )}
+            {!l.is_default && <button onClick={() => remove(l)} className="text-xs text-red-600 hover:underline">Delete</button>}
+          </div>
+        ))}
+        {list.length === 0 && <p className="py-2 text-sm text-muted">No locations yet. Add Home first; it becomes the default.</p>}
+      </div>
+      <form onSubmit={add} className="mt-3 flex gap-2">
+        <input value={name} onChange={(e) => setName(e.target.value)} placeholder={list.length ? "Add a location (e.g. Lake cabin)" : "Home"} maxLength={120} />
+        <button className="shrink-0 rounded-lg bg-accent px-4 text-sm font-medium text-white disabled:opacity-50" disabled={!name.trim()}>Add</button>
+      </form>
+    </section>
   );
 }
 

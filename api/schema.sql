@@ -406,6 +406,93 @@ revoke all on picalendar.app_secrets from anon, authenticated;
 insert into picalendar.app_secrets (name) values ('cron_token') on conflict do nothing;
 
 -- ---------------------------------------------------------------------------
+-- Where we are. Admins maintain a list of locations (one is the default, e.g.
+-- Home); a day either points at a location or falls back to the default.
+-- ---------------------------------------------------------------------------
+create table if not exists picalendar.locations (
+  id uuid primary key default gen_random_uuid(),
+  name text not null unique check (length(trim(name)) between 1 and 120),
+  color text not null default '#f59e0b' check (color ~ '^#[0-9a-fA-F]{6}$'),
+  is_default boolean not null default false,
+  sort_order integer not null default 0,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+create unique index if not exists locations_one_default on picalendar.locations (is_default) where is_default;
+
+-- Earlier draft stored free text per day; replace it if present.
+do $$
+begin
+  if exists (select 1 from information_schema.columns
+             where table_schema = 'picalendar' and table_name = 'day_locations' and column_name = 'location') then
+    drop table picalendar.day_locations;
+  end if;
+end $$;
+drop table if exists picalendar.app_settings;
+
+create table if not exists picalendar.day_locations (
+  day date primary key,
+  location_id uuid not null references picalendar.locations (id) on delete cascade,
+  updated_by uuid references auth.users (id) on delete set null default auth.uid(),
+  updated_at timestamptz not null default now()
+);
+create index if not exists day_locations_location_idx on picalendar.day_locations (location_id);
+
+drop trigger if exists locations_touch on picalendar.locations;
+create trigger locations_touch before update on picalendar.locations
+  for each row execute function picalendar.touch_updated_at();
+drop trigger if exists day_locations_touch on picalendar.day_locations;
+create trigger day_locations_touch before update on picalendar.day_locations
+  for each row execute function picalendar.touch_updated_at();
+
+-- Making a location the default un-defaults the previous one (same statement).
+create or replace function picalendar.set_default_location(loc uuid)
+returns void language plpgsql security definer set search_path = '' as $$
+begin
+  if not picalendar.is_admin() then
+    raise exception 'Only admins can change locations';
+  end if;
+  update picalendar.locations set is_default = false where is_default and id <> loc;
+  update picalendar.locations set is_default = true where id = loc;
+end $$;
+revoke execute on function picalendar.set_default_location(uuid) from public, anon;
+grant execute on function picalendar.set_default_location(uuid) to authenticated;
+
+grant select, insert, update, delete on picalendar.locations, picalendar.day_locations to authenticated;
+grant all on picalendar.locations, picalendar.day_locations to service_role;
+alter table picalendar.locations enable row level security;
+alter table picalendar.day_locations enable row level security;
+
+do $$
+declare
+  t text;
+begin
+  foreach t in array array['locations', 'day_locations'] loop
+    execute format('drop policy if exists "approved read" on picalendar.%I', t);
+    execute format('create policy "approved read" on picalendar.%I for select to authenticated
+                    using ((select picalendar.is_approved()))', t);
+    execute format('drop policy if exists "admin write" on picalendar.%I', t);
+    execute format('create policy "admin write" on picalendar.%I for all to authenticated
+                    using ((select picalendar.is_admin())) with check ((select picalendar.is_admin()))', t);
+
+    -- Live updates: web via postgres_changes, Pi via the same "changed" ping.
+    if not exists (select 1 from pg_publication_tables where pubname = 'supabase_realtime'
+                   and schemaname = 'picalendar' and tablename = t) then
+      execute format('alter publication supabase_realtime add table picalendar.%I', t);
+    end if;
+    execute format('drop trigger if exists %1$s_ping_ins on picalendar.%1$s', t);
+    execute format('drop trigger if exists %1$s_ping_upd on picalendar.%1$s', t);
+    execute format('drop trigger if exists %1$s_ping_del on picalendar.%1$s', t);
+    execute format('create trigger %1$s_ping_ins after insert on picalendar.%1$s referencing new table as changed_rows
+                    for each statement execute function picalendar.ping_changed_rows()', t);
+    execute format('create trigger %1$s_ping_upd after update on picalendar.%1$s referencing new table as changed_rows
+                    for each statement execute function picalendar.ping_changed_rows()', t);
+    execute format('create trigger %1$s_ping_del after delete on picalendar.%1$s referencing old table as changed_rows
+                    for each statement execute function picalendar.ping_changed_rows()', t);
+  end loop;
+end $$;
+
+-- ---------------------------------------------------------------------------
 -- First admin: sign in to the website once (that creates your row), then run:
 --   update picalendar.users set is_approved = true, is_admin = true where email = 'you@example.com';
 -- After that, approve everyone else from the website (Settings -> People).

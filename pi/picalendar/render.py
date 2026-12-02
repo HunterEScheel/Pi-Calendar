@@ -194,6 +194,17 @@ class Renderer:
                 pygame.draw.rect(sc, mix(BG, ACCENT, 0.18), (x0 + 1, top_h + 1, w - 1, head_h - 1))
             self.blit(self.f.head, label, ACCENT if is_today else FG, (x0 + self.px(8), top_h + self.px(3)))
             self.blit(self.f.head_sub, sub, MUTED, (x0 + self.px(8), top_h + self.px(18)))
+            # Where we are that day: "⌂ Home" muted, or "✈ Lake cabin" in its color.
+            place, away = snap.where(dl.day.date())
+            if place:
+                sub_w = self.f.head_sub.size(sub)[0]
+                room = w - sub_w - self.px(24)
+                text = ellipsize(self.f.head_sub, ("✈ " if away else "⌂ ") + place.name, room)
+                if text:
+                    color = hex_rgb(place.color) if away else MUTED
+                    r = self.blit(self.f.head_sub, text, color, (x1 - self.px(6), top_h + self.px(18)), "topright")
+                    if away:
+                        pygame.draw.rect(sc, hex_rgb(place.color), (x0 + 1, top_h + head_h - self.px(3), w - 1, self.px(3)))
             extra = []
             if dl.hidden_before:
                 extra.append(f"↑{dl.hidden_before}")

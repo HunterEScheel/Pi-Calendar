@@ -53,3 +53,14 @@ export const EVENT_COLUMNS =
   "id, calendar_id, series_id, original_start, is_exception, title, description, location, conference_url, color, transparency, all_day, start_at, end_at, start_date, end_date, completed_at, notes";
 
 export const PALETTE = ["#4285f4", "#f4511e", "#33b679", "#8e24aa", "#f6bf26", "#039be5", "#e67c73", "#0b8043", "#3f51b5", "#616161"];
+
+/** A place we can be (admin-maintained list; one is the default, e.g. Home). */
+export interface Location {
+  id: string;
+  name: string;
+  color: string;
+  is_default: boolean;
+  sort_order: number;
+}
+
+export const LOCATION_COLUMNS = "id, name, color, is_default, sort_order";

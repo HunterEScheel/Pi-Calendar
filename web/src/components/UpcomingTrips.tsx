@@ -1,0 +1,72 @@
+import { useEffect, useState } from "react";
+import { supabase } from "@/lib/supabase";
+import type { Location } from "@/lib/types";
+import { addDays, parseDate, toDateString } from "@/lib/time";
+import { groupTrips, type Trip } from "@/lib/trips";
+
+function fmtRange(first: string, last: string) {
+  const f = parseDate(first);
+  const l = parseDate(last);
+  const opts: Intl.DateTimeFormatOptions = { weekday: "short", month: "short", day: "numeric" };
+  if (first === last) return f.toLocaleDateString(undefined, opts);
+  const sameMonth = f.getMonth() === l.getMonth();
+  return `${f.toLocaleDateString(undefined, opts)} – ${l.toLocaleDateString(undefined, sameMonth ? { weekday: "short", day: "numeric" } : opts)}`;
+}
+
+/** Sidebar card: where we are today and the next few trips (next 120 days). */
+export default function UpcomingTrips({
+  locations,
+  todayWhere,
+  version,
+  onPick,
+}: {
+  locations: Location[];
+  todayWhere: { location: Location | null; isDefault: boolean };
+  version: unknown;
+  onPick?: (d: Date) => void;
+}) {
+  const [trips, setTrips] = useState<Trip[]>([]);
+
+  useEffect(() => {
+    const from = toDateString(new Date());
+    const to = toDateString(addDays(new Date(), 120));
+    supabase.from("day_locations").select("day, location_id").gte("day", from).lte("day", to)
+      .then(({ data }: { data: { day: string; location_id: string }[] | null }) =>
+        setTrips(groupTrips(data ?? [], new Map(locations.map((l) => [l.id, l])))));
+  }, [locations, version]);
+
+  const here = todayWhere.location;
+  return (
+    <div className="rounded-xl border border-line p-3 text-sm">
+      <div className="text-xs font-semibold uppercase tracking-wide text-muted">Where we are</div>
+      <div className="mt-1 flex items-center gap-2 font-medium">
+        {here ? (
+          <>
+            <span className="h-2.5 w-2.5 rounded-full" style={{ background: here.color }} />
+            {todayWhere.isDefault ? "⌂" : "✈"} {here.name}
+          </>
+        ) : (
+          <span className="text-muted">No locations yet</span>
+        )}
+      </div>
+      {trips.length > 0 && (
+        <ul className="mt-2 space-y-1">
+          {trips.slice(0, 4).map((t) => (
+            <li key={t.first}>
+              <button
+                className="flex w-full items-center gap-2 rounded px-1 py-0.5 text-left hover:bg-line disabled:hover:bg-transparent"
+                disabled={!onPick}
+                onClick={() => onPick?.(parseDate(t.first))}
+              >
+                <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: t.location.color }} />
+                <span className="min-w-0 flex-1 truncate">{t.location.name}</span>
+                <span className="shrink-0 text-xs text-muted">{fmtRange(t.first, t.last)}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {trips.length === 0 && here && <p className="mt-1 text-xs text-muted">No trips planned.</p>}
+    </div>
+  );
+}

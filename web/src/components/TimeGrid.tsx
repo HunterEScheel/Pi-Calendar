@@ -2,6 +2,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { CalEvent, Calendar } from "@/lib/types";
 import { addDays, eventBounds, fmtTime, sameDay } from "@/lib/time";
 import { layoutOverlaps } from "@/lib/layout";
+import type { DayWhere } from "@/lib/locations";
+import LocationChip from "./LocationChip";
 
 const HOUR_PX = 48;
 
@@ -15,12 +17,16 @@ export default function TimeGrid({
   calById,
   onSelect,
   onCreate,
+  whereOn,
+  onPickLocation,
 }: {
   days: Date[];
   events: CalEvent[];
   calById: Map<string, Calendar>;
   onSelect: (e: CalEvent) => void;
   onCreate: (start: Date, allDay?: boolean) => void;
+  whereOn: (d: Date) => DayWhere;
+  onPickLocation?: (d: Date) => void;
 }) {
   const scroller = useRef<HTMLDivElement>(null);
   const [now, setNow] = useState(() => new Date());
@@ -70,6 +76,9 @@ export default function TimeGrid({
                   className={`mx-auto grid h-8 w-8 place-items-center rounded-full text-lg ${today ? "bg-accent text-white" : ""}`}
                 >
                   {d.getDate()}
+                </div>
+                <div className="mt-0.5 flex justify-center px-1">
+                  <LocationChip where={whereOn(d)} onClick={onPickLocation ? () => onPickLocation(d) : undefined} />
                 </div>
               </div>
               {hasAllDay && (

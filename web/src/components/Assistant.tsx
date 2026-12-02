@@ -10,6 +10,7 @@ interface Turn {
 const SUGGESTIONS = [
   "Am I busy right now?",
   "Am I free tomorrow at 3pm?",
+  "Where are we next weekend?",
   "What's on my calendar this weekend?",
   "Add lunch with Sam Friday at noon to my primary calendar",
 ];

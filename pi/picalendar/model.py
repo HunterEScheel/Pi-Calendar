@@ -39,10 +39,26 @@ class Settings:
 
 
 @dataclass
+class Place:
+    name: str
+    color: str
+
+
+@dataclass
 class Snapshot:
     settings: Settings
     calendars: list[Calendar]
     events: list[Event]
+    default_place: Place | None = None
+    day_places: dict[date, Place] = field(default_factory=dict)
+
+    def where(self, day: date) -> tuple[Place | None, bool]:
+        """(place, away) for a calendar day: the explicit pick, else the default location."""
+        p = self.day_places.get(day)
+        if p is None:
+            return self.default_place, False
+        away = self.default_place is None or p.name != self.default_place.name
+        return p, away
 
 
 def _utc(s: str) -> datetime:
@@ -94,7 +110,14 @@ def parse_feed(feed: dict) -> Snapshot:
             free=e.get("transparency") == "transparent",
         ))
     events.sort(key=lambda ev: (ev.start, cal_by_id[ev.calendar_id].order))
-    return Snapshot(settings, cals, events)
+
+    d = feed.get("default_location")
+    default_place = Place(d["name"], d.get("color") or "#f59e0b") if d and d.get("name") else None
+    day_places = {
+        date.fromisoformat(x["day"]): Place(x["name"], x.get("color") or "#f59e0b")
+        for x in feed.get("locations", []) if x.get("name")
+    }
+    return Snapshot(settings, cals, events, default_place, day_places)
 
 
 def day_starts(now: datetime, days: int) -> list[datetime]:

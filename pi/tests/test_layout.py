@@ -80,9 +80,26 @@ class FeedParsing(unittest.TestCase):
         })
         dinner = next(e for e in snap.events if e.id == "e1")
         self.assertEqual((dinner.start.day, dinner.start.hour, dinner.start.minute), (1, 18, 30))
+        self.assertEqual(snap.where(datetime(2026, 12, 1).date()), (None, False))
         hol = next(e for e in snap.events if e.id == "e2")
         self.assertEqual((hol.start.day, hol.start.hour), (1, 0))
         self.assertTrue(hol.completed)
+
+
+class Locations(unittest.TestCase):
+    def test_default_and_away(self):
+        snap = parse_feed({
+            "device": {"timezone": "America/Chicago"}, "calendars": [], "events": [],
+            "default_location": {"name": "Home", "color": "#111111"},
+            "locations": [{"day": "2026-12-12", "name": "Lake cabin", "color": "#22c55e"},
+                          {"day": "2026-12-14", "name": "Home", "color": "#111111"}],
+        })
+        d = lambda n: datetime(2026, 12, n).date()
+        self.assertEqual(snap.where(d(11))[0].name, "Home")
+        self.assertFalse(snap.where(d(11))[1])
+        self.assertEqual(snap.where(d(12))[0].name, "Lake cabin")
+        self.assertTrue(snap.where(d(12))[1])
+        self.assertFalse(snap.where(d(14))[1])
 
 
 if __name__ == "__main__":

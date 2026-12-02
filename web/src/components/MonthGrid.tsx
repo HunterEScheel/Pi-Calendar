@@ -1,6 +1,8 @@
 import type { CalEvent, Calendar } from "@/lib/types";
 import { addDays, eventBounds, fmtTime, sameDay } from "@/lib/time";
 import { eventColor } from "./TimeGrid";
+import type { DayWhere } from "@/lib/locations";
+import LocationChip from "./LocationChip";
 
 const MAX_PER_CELL = 3;
 
@@ -12,6 +14,8 @@ export default function MonthGrid({
   onSelect,
   onCreate,
   onPickDay,
+  whereOn,
+  onPickLocation,
 }: {
   days: Date[];
   anchor: Date;
@@ -20,6 +24,8 @@ export default function MonthGrid({
   onSelect: (e: CalEvent) => void;
   onCreate: (d: Date) => void;
   onPickDay: (d: Date) => void;
+  whereOn: (d: Date) => DayWhere;
+  onPickLocation?: (d: Date) => void;
 }) {
   const today = new Date();
   const byDay = days.map((d) => {
@@ -44,18 +50,29 @@ export default function MonthGrid({
         {days.map((d, i) => {
           const list = byDay[i];
           const out = d.getMonth() !== anchor.getMonth();
+          const where = whereOn(d);
+          const away = Boolean(where.location && !where.isDefault);
           return (
             <div
               key={i}
               className={`min-h-0 overflow-hidden border-b border-l border-line p-0.5 ${out ? "bg-black/[0.02] text-muted" : ""}`}
+              // Away days get a light wash of the location's color so trips stand out at a glance.
+              style={away ? { background: `${where.location!.color}14`, boxShadow: `inset 0 3px 0 ${where.location!.color}` } : undefined}
               onDoubleClick={() => onCreate(d)}
             >
-              <button
-                onClick={() => onPickDay(d)}
-                className={`mx-auto mb-0.5 grid h-6 w-6 place-items-center rounded-full text-xs ${sameDay(d, today) ? "bg-accent text-white" : "hover:bg-line"}`}
-              >
-                {d.getDate()}
-              </button>
+              <div className="mb-0.5 flex items-center gap-1">
+                <button
+                  onClick={() => onPickDay(d)}
+                  className={`grid h-6 w-6 shrink-0 place-items-center rounded-full text-xs ${sameDay(d, today) ? "bg-accent text-white" : "hover:bg-line"}`}
+                >
+                  {d.getDate()}
+                </button>
+                <div className="min-w-0 flex-1">
+                  {(away || onPickLocation) && (
+                    <LocationChip compact where={where} onClick={onPickLocation ? () => onPickLocation(d) : undefined} />
+                  )}
+                </div>
+              </div>
               {list.slice(0, MAX_PER_CELL).map((e) => {
                 const color = eventColor(e, calById.get(e.calendar_id));
                 return (
