@@ -29,6 +29,10 @@ install -d -m 0755 "$APP"
 rm -rf "$APP/picalendar"
 cp -r "$SRC/picalendar" "$APP/"
 find "$APP" -name '__pycache__' -prune -exec rm -rf {} +
+# Files copied over from Windows (scp) can arrive as owner-only (700/600);
+# the app runs as the 'picalendar' user, so make the code root-owned and world-readable.
+chown -R root:root "$APP"
+chmod -R u=rwX,go=rX "$APP"
 if [[ ! -f /etc/picalendar.env ]]; then
   install -m 0644 "$SRC/setup/picalendar.env.example" /etc/picalendar.env
   echo "!! Edit /etc/picalendar.env (Supabase URL + publishable key), then: sudo systemctl restart picalendar"
