@@ -20,7 +20,11 @@ echo "==> Packages (all from apt: no compiling on the Zero W)"
 apt-get update
 apt-get install -y --no-install-recommends \
   python3 python3-pygame python3-requests python3-websocket \
-  fonts-dejavu-core tzdata ca-certificates
+  fonts-dejavu-core tzdata ca-certificates \
+  libgl1-mesa-dri libegl1 libegl-mesa0 libgles2 libgbm1
+# ^ Mesa/EGL: SDL's KMS/DRM video driver needs them to open a fullscreen window
+#   ("EGL not initialized" otherwise). They're only "recommended", so
+#   --no-install-recommends skips them unless listed.
 
 echo "==> App user and files"
 id picalendar &>/dev/null || useradd --system --home-dir /var/lib/picalendar --shell /usr/sbin/nologin picalendar
