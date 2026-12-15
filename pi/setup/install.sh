@@ -67,9 +67,11 @@ printf '[Journal]\nSystemMaxUse=20M\n' > /etc/systemd/journald.conf.d/picalendar
 
 # A desktop session (full Raspberry Pi OS) grabs the display, and the app then
 # fails with "kmsdrm not available". This is a dedicated display: boot to console.
-if [[ "$(systemctl get-default)" == "graphical.target" ]]; then
-  echo "==> Desktop detected: switching to console boot (undo: sudo systemctl set-default graphical.target)"
+if [[ "$(systemctl get-default)" == "graphical.target" ]] || systemctl is-enabled --quiet display-manager.service 2>/dev/null; then
+  echo "==> Desktop detected: switching to console boot (undo: sudo raspi-config -> System -> Boot -> Desktop)"
+  command -v raspi-config >/dev/null && raspi-config nonint do_boot_behaviour B1 || true
   systemctl set-default multi-user.target
+  systemctl disable display-manager.service 2>/dev/null || true
   NEEDS_REBOOT=1
 fi
 
