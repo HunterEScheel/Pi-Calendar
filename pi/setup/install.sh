@@ -65,6 +65,14 @@ timedatectl set-ntp true || true
 mkdir -p /etc/systemd/journald.conf.d
 printf '[Journal]\nSystemMaxUse=20M\n' > /etc/systemd/journald.conf.d/picalendar.conf
 
+# A desktop session (full Raspberry Pi OS) grabs the display, and the app then
+# fails with "kmsdrm not available". This is a dedicated display: boot to console.
+if [[ "$(systemctl get-default)" == "graphical.target" ]]; then
+  echo "==> Desktop detected: switching to console boot (undo: sudo systemctl set-default graphical.target)"
+  systemctl set-default multi-user.target
+  NEEDS_REBOOT=1
+fi
+
 systemctl daemon-reload
 systemctl disable getty@tty1.service 2>/dev/null || true
 systemctl enable picalendar.service
@@ -77,4 +85,7 @@ if [[ $READ_ONLY == 1 ]]; then
   echo "Reboot to apply. Disable later with: sudo raspi-config nonint do_overlayfs 1"
 fi
 
+if [[ "${NEEDS_REBOOT:-0}" == 1 ]]; then
+  echo "==> Reboot to finish: sudo reboot"
+fi
 echo "==> Done. Logs: journalctl -u picalendar -f"
