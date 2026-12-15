@@ -13,7 +13,7 @@ EnvironmentFile=/etc/picalendar.env
 Environment=PYTHONUNBUFFERED=1
 Environment=SDL_VIDEODRIVER=kmsdrm
 WorkingDirectory=/opt/picalendar
-ExecStart=/usr/bin/python3 -m picalendar
+ExecStart=/usr/bin/python3 -m picalendar.main
 Restart=always
 RestartSec=5
 StateDirectory=picalendar
