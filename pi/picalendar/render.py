@@ -105,7 +105,10 @@ def wrap(font: pygame.font.Font, text: str, width: int, max_lines: int) -> list[
 
 
 class Renderer:
-    def __init__(self, screen: pygame.Surface):
+    def __init__(self, screen: pygame.Surface, present=None):
+        # present() pushes the finished frame to the display: pygame.display.flip
+        # for an SDL window, or the framebuffer writer on the Pi.
+        self.present = present or pygame.display.flip
         self.screen = screen
         self.w, self.h = screen.get_size()
         self.s = min(self.w / 800, self.h / 480)
@@ -129,7 +132,7 @@ class Renderer:
         self.blit(self.f.big, title, FG, (self.w // 2, cy), "center")
         for i, ln in enumerate(lines):
             self.blit(self.f.date, ln, MUTED, (self.w // 2, cy + self.px(36) + i * self.px(22)), "center")
-        pygame.display.flip()
+        self.present()
 
     def pairing(self, code: str, web_url: str | None):
         self.screen.fill(BG)
@@ -141,7 +144,7 @@ class Renderer:
         self.blit(self.f.date, f"Open {where}", MUTED, (self.w // 2, self.h - self.px(110)), "center")
         self.blit(self.f.date, "and enter this code under “Pi displays”.", MUTED, (self.w // 2, self.h - self.px(86)), "center")
         self.blit(self.f.small, "Code refreshes automatically when it expires.", MUTED, (self.w // 2, self.h - self.px(50)), "center")
-        pygame.display.flip()
+        self.present()
 
     # ------------------------------------------------------------------ calendar
     def calendar(self, snap: Snapshot, days: list[DayLayout], lanes: list[str | None], now: datetime,
@@ -296,7 +299,7 @@ class Renderer:
             status += f" · {fmt_time(updated_at)}"
         r = self.blit(self.f.small, status, MUTED, (self.w - self.px(20), fy), "midright")
         pygame.draw.circle(sc, OK if connected else NOW, (self.w - self.px(10), fy), self.px(4))
-        pygame.display.flip()
+        self.present()
 
     def _up_next(self, snap: Snapshot, now: datetime, top_h: int):
         timed = [e for e in snap.events if not e.all_day and not e.free]

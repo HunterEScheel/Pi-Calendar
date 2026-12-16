@@ -115,7 +115,22 @@ class App:
         else:
             r.message("Pi Calendar", [self.error or "Connecting…"], datetime.now().astimezone())
 
-    def run(self):
+    def _open_display(self):
+        """(screen surface, present fn, cleanup fn).
+
+        Fullscreen on the Pi defaults to drawing straight into the Linux framebuffer
+        (/dev/fb0): no GPU/EGL needed, which is what reliably shows up on a Pi Zero.
+        PICAL_DISPLAY=sdl uses an SDL window/KMS instead (desktop testing, other boards).
+        """
+        mode = os.environ.get("PICAL_DISPLAY", "auto")
+        if self.cfg.fullscreen and mode in ("auto", "fb") and os.path.exists("/dev/fb0"):
+            from .fbdev import Framebuffer
+            os.environ["SDL_VIDEODRIVER"] = "dummy"  # no SDL window; we only use its drawing
+            pygame.display.init()
+            pygame.font.init()
+            fb = Framebuffer("/dev/fb0")
+            screen = fb.surface()
+            return screen, lambda: fb.show(screen), fb.close
         if self.cfg.fullscreen:
             os.environ.setdefault("SDL_VIDEODRIVER", "kmsdrm")
         pygame.display.init()
@@ -127,7 +142,11 @@ class App:
             screen = pygame.display.set_mode((self.cfg.width, self.cfg.height))
         pygame.display.set_caption("Pi Calendar")
         pygame.mouse.set_visible(False)
-        renderer = Renderer(screen)
+        return screen, pygame.display.flip, lambda: None
+
+    def run(self):
+        screen, present, cleanup = self._open_display()
+        renderer = Renderer(screen, present)
 
         threading.Thread(target=self._fetch_loop, daemon=True, name="fetch").start()
         self.request_fetch()
@@ -147,6 +166,7 @@ class App:
                 self.draw(renderer)
             clock.tick(2)  # 2 fps event polling keeps the Zero W's single core idle
         self.rt.stop()
+        cleanup()
         pygame.quit()
 
 
